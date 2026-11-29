@@ -1,7 +1,14 @@
 module.exports = ({ config }) => {
-  const isDevelopment = process.env.APP_VARIANT === 'development';
+  // Local `expo run:android` defaults to the installable Dev variant. EAS
+  // profiles set APP_VARIANT explicitly; production builds also run with
+  // EAS_BUILD=true, so they retain the production config.
+  const isEasBuild = process.env.EAS_BUILD || process.env.EAS_BUILD_PROFILE;
+  const variant = process.env.APP_VARIANT || (isEasBuild ? 'production' : 'development');
+  const isDevelopment = variant === 'development';
   return {
     ...config,
+    scheme: isDevelopment ? 'lumi-dev' : 'lumi',
+    plugins: [...(config.plugins || []), './plugins/withAndroidDevelopmentVariant'],
     android: {
       ...config.android,
       blockedPermissions: isDevelopment ? [] : [
