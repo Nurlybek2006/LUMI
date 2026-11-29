@@ -2,7 +2,7 @@
   "cli": { "version": ">= 16.0.0", "appVersionSource": "local" },
   "build": {
     "development": { "developmentClient": true, "distribution": "internal", "env": { "APP_VARIANT": "development" }, "android": { "buildType": "apk" } },
-    "preview": { "distribution": "internal", "env": { "APP_VARIANT": "offline" }, "android": { "buildType": "apk" } },
+    "preview": { "distribution": "internal", "env": { "APP_VARIANT": "offline", "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a" }, "android": { "buildType": "apk" } },
     "production": { "autoIncrement": true }
   }
 }
