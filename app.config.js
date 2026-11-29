@@ -11,6 +11,10 @@ module.exports = ({ config }) => {
     plugins: [...(config.plugins || []), './plugins/withAndroidDevelopmentVariant'],
     android: {
       ...config.android,
+      package: isDevelopment ? 'app.lumi.journal.dev' : 'app.lumi.journal',
+      permissions: isDevelopment
+        ? ['android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE']
+        : config.android?.permissions,
       blockedPermissions: isDevelopment ? [] : [
         'android.permission.INTERNET',
         'android.permission.ACCESS_NETWORK_STATE',

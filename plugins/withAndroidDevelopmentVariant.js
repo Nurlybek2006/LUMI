@@ -1,14 +1,19 @@
-const { withAppBuildGradle, withAndroidManifest } = require('@expo/config-plugins');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { withAppBuildGradle, withAndroidManifest, withDangerousMod } = require('@expo/config-plugins');
+
+const BASE_APPLICATION_ID = 'app.lumi.journal';
+const DEV_SCHEME = 'lumi-dev';
+const DEV_EXPO_SCHEME = 'exp+lumi-personal-universe-dev';
+const RELEASE_SCHEME = 'lumi';
+const RELEASE_EXPO_SCHEME = 'exp+lumi-personal-universe';
 
 const DEBUG_CONFIG = `        // LUMI development variant: separate install, debug signing, and links.
         applicationIdSuffix ".dev"
         resValue "string", "app_name", "LUMI Dev"
-        manifestPlaceholders = [lumiScheme: "lumi-dev", expoScheme: "exp+lumi-personal-universe-dev"]
 `;
 
-const RELEASE_CONFIG = `        // Keep Preview and Release identity and links unchanged.
-        manifestPlaceholders = [lumiScheme: "lumi", expoScheme: "exp+lumi-personal-universe"]
-`;
+const RELEASE_CONFIG = '        // Keep Preview and Release identity unchanged.\n';
 
 function addToBuildType(source, buildType, config) {
   const marker = buildType === 'debug'
@@ -36,6 +41,13 @@ function addToBuildType(source, buildType, config) {
 
 const withDevelopmentBuildTypes = (config) => withAppBuildGradle(config, (modConfig) => {
   let source = modConfig.modResults.contents;
+  const defaultConfigApplicationId = /(defaultConfig\s*\{[\s\S]*?applicationId\s+)["'][^"']+["']/;
+  if (!defaultConfigApplicationId.test(source)) {
+    throw new Error('Could not find defaultConfig.applicationId in android/app/build.gradle');
+  }
+  // Expo prebuild writes android.package into defaultConfig. Keep the native
+  // base ID stable and let only the debug build type add the .dev suffix.
+  source = source.replace(defaultConfigApplicationId, `$1"${BASE_APPLICATION_ID}"`);
   source = addToBuildType(source, 'debug', DEBUG_CONFIG);
   source = addToBuildType(source, 'release', RELEASE_CONFIG);
   modConfig.modResults.contents = source;
@@ -48,22 +60,76 @@ const withDevelopmentDeepLinks = (config) => withAndroidManifest(config, (modCon
   );
   if (!mainActivity) throw new Error('Could not find MainActivity to configure LUMI Android deep links');
 
+  const isDevelopment = config.scheme === DEV_SCHEME;
+  const appScheme = isDevelopment ? DEV_SCHEME : RELEASE_SCHEME;
+  const expoScheme = isDevelopment ? DEV_EXPO_SCHEME : RELEASE_EXPO_SCHEME;
+
+  const manifest = modConfig.modResults.manifest;
+  const blockedPermissions = new Set(config.android?.blockedPermissions || []);
+  const requiredDevelopmentPermissions = isDevelopment
+    ? ['android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE']
+    : [];
+  manifest['uses-permission'] ||= [];
+
+  for (const permissionName of new Set([...blockedPermissions, ...requiredDevelopmentPermissions])) {
+    let permission = manifest['uses-permission'].find((entry) => entry.$['android:name'] === permissionName);
+    if (!permission) {
+      permission = { $: { 'android:name': permissionName } };
+      manifest['uses-permission'].push(permission);
+    }
+
+    if (isDevelopment && requiredDevelopmentPermissions.includes(permissionName)) {
+      delete permission.$['tools:node'];
+    } else {
+      permission.$['tools:node'] = 'remove';
+    }
+  }
+
   for (const filter of mainActivity['intent-filter'] || []) {
     const actions = filter.action || [];
     if (!actions.some((action) => action.$['android:name'] === 'android.intent.action.VIEW')) continue;
-    for (const data of filter.data || []) {
-      if (data.$['android:scheme'] === 'lumi' || data.$['android:scheme'] === 'lumi-dev') {
-        data.$['android:scheme'] = '${lumiScheme}';
-      } else if (
-        data.$['android:scheme'] === 'exp+lumi-personal-universe' ||
-        data.$['android:scheme'] === 'exp+lumi-personal-universe-dev'
-      ) {
-        data.$['android:scheme'] = '${expoScheme}';
-      }
-    }
+    filter.data = [{ $: { 'android:scheme': appScheme } }, { $: { 'android:scheme': expoScheme } }];
   }
 
   return modConfig;
 });
 
-module.exports = (config) => withDevelopmentDeepLinks(withDevelopmentBuildTypes(config));
+const withReleaseDeepLinks = (config) => withDangerousMod(config, ['android', async (modConfig) => {
+  const androidRoot = modConfig.modRequest.platformProjectRoot;
+  const releaseManifest = path.join(androidRoot, 'app', 'src', 'release', 'AndroidManifest.xml');
+  const currentScheme = config.scheme === DEV_SCHEME ? DEV_SCHEME : RELEASE_SCHEME;
+  const currentExpoScheme = config.scheme === DEV_SCHEME ? DEV_EXPO_SCHEME : RELEASE_EXPO_SCHEME;
+
+  // The main manifest carries the local Dev Client scheme so Expo CLI can
+  // discover it. This release overlay removes that filter and installs the
+  // production/Preview schemes for release APKs.
+  const contents = `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+${(config.android?.blockedPermissions || []).map((permission) => `  <uses-permission android:name="${permission}" tools:node="remove" />`).join('\n')}
+  <application>
+    <activity android:name=".MainActivity">
+      <intent-filter tools:node="remove">
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="${currentScheme}" />
+        <data android:scheme="${currentExpoScheme}" />
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="${RELEASE_SCHEME}" />
+        <data android:scheme="${RELEASE_EXPO_SCHEME}" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
+`;
+
+  await fs.mkdir(path.dirname(releaseManifest), { recursive: true });
+  await fs.writeFile(releaseManifest, contents, 'utf8');
+  return modConfig;
+}]);
+
+module.exports = (config) => withReleaseDeepLinks(withDevelopmentDeepLinks(withDevelopmentBuildTypes(config)));
