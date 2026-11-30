@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, AppState, TextInput, TouchableOpacity, useColorScheme } from 'react-native';
-import { Stack } from 'expo-router';
+import { currentMessage as msg, useLanguage, useTranslation } from '@/localization/useLanguage';
+import { languages, type Language } from '@/localization/catalog';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, AppState, Modal, useColorScheme } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import { getTask } from '@/database/repository';
+import { syncTaskReminders } from '@/services/notifications';
+import { Stack, useRouter } from 'expo-router';
 import { SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -9,18 +14,43 @@ import { migrateDatabase } from '@/database/migrations';
 import { readSetting, writeSetting } from '@/database/settings';
 import { isExternalActivityActive, withExternalActivity } from '@/services/externalActivity';
 import { DEFAULT_AUTO_LOCK_MINUTES, shouldAutoLockAfterBackground } from '@/services/lockPolicy';
-import { authenticateBiometric, biometricEnabled, hasPin, verifyPin } from '@/services/security';
+import { legacyPin, setPin, authenticateBiometric, biometricEnabled, hasPin, verifyPin } from '@/services/security';
+import { PinPad, NewPin } from '@/components/PinPad';
 import { useSession } from '@/store/session';
 import { AppAppearanceContext, setGlobalColorTokens, ThemedText as Text, ThemedView as View } from '@/components/ui';
 import { paletteFor, resolveAppearance, type AppearanceMode } from '@/services/appearance';
-import { Fingerprint, LockKeyhole } from 'lucide-react-native';
+import { LockKeyhole } from 'lucide-react-native';
 
 function AppGate() {
+  const t = useTranslation();
   const db = useSQLiteContext();
+  const router = useRouter();
+  useEffect(() => {
+    void readSetting(db,'ui_language').then(value => { if (value && Object.hasOwn(languages,value)) useLanguage.getState().select(value as Language); });
+    const sync = () => { void syncTaskReminders(db).catch(() => {}); };
+    sync();
+    const sub = AppState.addEventListener('change', state => { if (state === 'active') sync(); });
+    return () => sub.remove();
+  }, [db]);
   const locked = useSession((state) => state.locked);
   const unlock = useSession((state) => state.unlock);
   const [initialized, setInitialized] = useState(false);
-  const [pin, setPin] = useState('');
+
+  useEffect(() => {
+    if (!initialized || locked) return;
+    let live = true;
+    const open = async (response: Notifications.NotificationResponse | null) => {
+      const taskId = response?.notification.request.content.data?.taskId;
+      if (typeof taskId !== 'string') return;
+      const task = await getTask(db, taskId);
+      if (!live || useSession.getState().locked) return;
+      Notifications.clearLastNotificationResponse();
+      if (task) router.push({ pathname: '/planner-day', params: { date:task.date, taskId } });
+    };
+    void open(Notifications.getLastNotificationResponse()).catch(() => {});
+    const listener = Notifications.addNotificationResponseReceivedListener(response => { void open(response).catch(() => {}); });
+    return () => { live = false; listener.remove(); };
+  }, [db, initialized, locked, router]);
   const [error, setError] = useState('');
   const [biometricReady, setBiometricReady] = useState(false);
   const systemScheme = useColorScheme();
@@ -74,36 +104,57 @@ function AppGate() {
     return () => subscription.remove();
   }, [db]);
 
+  const [legacy, setLegacy] = useState(false);
+  const [upgrade, setUpgrade] = useState(false);
+  const authBusy = useRef(false);
+  const unlockWithBiometrics = useCallback(async () => {
+    if (authBusy.current || AppState.currentState !== 'active' || !useSession.getState().locked) return;
+    authBusy.current = true;
+    try {
+      if (await biometricEnabled() && await withExternalActivity(() => authenticateBiometric())) {
+        if (await legacyPin()) setUpgrade(true); else unlock();
+      } else setError(t('enterPin'));
+    } catch { setError(t('enterPin')); }
+    finally { authBusy.current = false; }
+  }, [unlock, t]);
   useEffect(() => {
     if (!locked) return;
-    void Promise.all([hasPin(), biometricEnabled()]).then(([exists, biometric]) => { setBiometricReady(biometric); if (!exists) unlock(); });
-  }, [locked, unlock]);
-
-  const submitPin = async () => {
-    const result = await verifyPin(pin);
-    if (result.valid) { setPin(''); setError(''); unlock(); return; }
-    setPin(''); setError(result.waitSeconds ? `${result.waitSeconds} секунд күтіңіз.` : 'PIN қате. Қайта көріңіз.');
+    let live = true, offered = false;
+    const ready = async () => {
+      const [old, bio] = await Promise.all([legacyPin(), biometricEnabled()]);
+      if (!live) return;
+      setLegacy(old); setBiometricReady(bio);
+      if (bio && !offered && AppState.currentState === 'active') {
+        offered = true; await unlockWithBiometrics();
+      }
+    };
+    void ready().catch(() => setError(t('enterPin')));
+    const sub = AppState.addEventListener('change', state => { if (state === 'active') void ready().catch(() => {}); });
+    return () => { live = false; sub.remove(); };
+  }, [locked, unlockWithBiometrics, t]);
+  const submitPin = async (pin: string) => {
+    if (authBusy.current) return;
+    authBusy.current = true;
+    try {
+      const result = await verifyPin(pin);
+      if (result.valid) {
+        setError('');
+        if (await legacyPin()) setUpgrade(true); else unlock();
+      } else setError(result.waitSeconds ? String(result.waitSeconds) + " " + msg('uiSecondsRemaining') : t('badPin'));
+    } finally { authBusy.current = false; }
   };
-  const unlockWithBiometrics = async () => {
-    const valid = await withExternalActivity(() => authenticateBiometric());
-    if (valid) { setError(''); unlock(); }
-    else setError('Биометриялық тексеру орындалмады. PIN енгізіңіз.');
-  };
-
   const palette = useMemo(() => paletteFor(appearanceMode, systemScheme === 'dark'), [appearanceMode, systemScheme]); const isDark = resolveAppearance(appearanceMode, systemScheme === 'dark') === 'dark';
   useEffect(() => { setGlobalColorTokens(palette); }, [palette]);
-  if (!initialized) return <View style={{ flex: 1, backgroundColor: palette.background, alignItems: 'center', justifyContent: 'center' }}><Animated.View style={{ opacity: splashOpacity, transform: [{ scale: splashScale }], alignItems: 'center' }}><Text style={{ fontFamily: 'serif', color: palette.accent, fontSize: 44 }}>LUMI</Text><Text style={{ color: palette.muted, marginTop: 8 }}>Жеке әлемің</Text></Animated.View></View>;
+  if (!initialized) return <View style={{ flex: 1, backgroundColor: palette.background, alignItems: 'center', justifyContent: 'center' }}><Animated.View style={{ opacity: splashOpacity, transform: [{ scale: splashScale }], alignItems: 'center' }}><Text style={{ fontFamily: 'serif', color: palette.accent, fontSize: 44 }}>LUMI</Text><Text style={{ color: palette.muted, marginTop: 8 }}>{t('tagline')}</Text></Animated.View></View>;
   return <AppAppearanceContext.Provider value={{ mode: appearanceMode, palette, setMode: (mode) => { setGlobalColorTokens(paletteFor(mode, systemScheme === 'dark')); setAppearanceMode(mode); void writeSetting(db, 'appearance_mode', mode); } }}>
     <StatusBar style={isDark ? 'light' : 'dark'} />
     <Stack screenOptions={{ headerShown: false, animation: 'fade_from_bottom', contentStyle: { backgroundColor: palette.background } }} />
-    {locked ? <View accessibilityViewIsModal style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 100, elevation: 100, backgroundColor: palette.background, alignItems: 'center', justifyContent: 'center', padding: 28 }}>
+    {locked ? <Modal visible onRequestClose={() => {}}><View accessibilityViewIsModal style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 100, elevation: 100, backgroundColor: palette.background, alignItems: 'center', justifyContent: 'center', padding: 28 }}>
       <View style={{ width: 78, height: 78, borderRadius: 26, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center', marginBottom: 18 }}><LockKeyhole size={30} color={palette.accent} /></View>
-      <Text style={{ fontFamily: 'serif', color: palette.ink, fontSize: 28 }}>Қош келдіңіз</Text><Text style={{ color: palette.muted, fontSize: 14, marginTop: 8, marginBottom: 28 }}>Жеке кеңістігіңізді ашу үшін PIN енгізіңіз</Text>
-      <TextInput value={pin} onChangeText={(value) => setPin(value.replace(/\D/gu, '').slice(0, 8))} onSubmitEditing={() => void submitPin()} keyboardType="number-pad" secureTextEntry maxLength={8} placeholder="••••" placeholderTextColor={palette.muted} style={{ width: 220, height: 56, backgroundColor: palette.paper, color: palette.ink, borderColor: palette.line, borderWidth: 1, borderRadius: 16, textAlign: 'center', fontSize: 24, letterSpacing: 12 }} accessibilityLabel="Қолданбаны ашу PIN-і" />
-      <TouchableOpacity onPress={() => void submitPin()} accessibilityRole="button" style={{ marginTop: 16, backgroundColor: palette.ink, paddingVertical: 14, paddingHorizontal: 40, borderRadius: 14 }}><Text style={{ color: palette.selectedText, fontWeight: '700' }}>Ашу</Text></TouchableOpacity>
-      {biometricReady ? <TouchableOpacity onPress={() => void unlockWithBiometrics()} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 20 }}><Fingerprint size={17} color={palette.accent} /><Text style={{ color: palette.accent, fontWeight: '700' }}>Биометриямен ашу</Text></TouchableOpacity> : null}
+      <Text style={{ fontFamily: 'serif', color: palette.ink, fontSize: 28 }}>{t('welcome')}</Text><Text style={{ color: palette.muted, fontSize: 14, marginTop: 8, marginBottom: 28 }}>{t('unlockHint')}</Text>
+      {upgrade ? <NewPin onSave={async value => { await setPin(value); setUpgrade(false); setError(''); unlock(); }} /> : <PinPad legacy={legacy} onSubmit={submitPin} {...(biometricReady ? { biometric: unlockWithBiometrics } : {})} />}
       {error ? <Text style={{ color: palette.red, marginTop: 14 }}>{error}</Text> : null}
-    </View> : null}
+    </View></Modal> : null}
   </AppAppearanceContext.Provider>;
 }
 

@@ -1,3 +1,4 @@
+import { format, currentMessage as msg, useTranslation } from '@/localization/useLanguage';
 import type { Palette as AppPalette } from '@/services/appearance';
 import { useCallback, useEffect, useState } from 'react';
 import { Text, View, Alert, StyleSheet, TouchableOpacity } from 'react-native';
@@ -13,6 +14,7 @@ import { addLocalDays, localDate, nextReview } from '@/utils/core';
 import type { VocabularyWord } from '@/types/models';
 
 export default function ReviewScreen() {
+  const t = useTranslation();
   const styles = usePaletteStyles(createStyles);
   const { palette } = useAppAppearance();
   const db = useSQLiteContext();
@@ -63,24 +65,24 @@ export default function ReviewScreen() {
     if (!card) return;
     const schedule = nextReview(localDate(), card.repetitions, remembered);
     try { await reviewWord(db, card, remembered, schedule.date, schedule.repetitions); setReviewed((value) => value + 1); setCorrect((value) => value + (remembered ? 1 : 0)); setQueue((items) => items.filter((word) => word.id !== card.id)); setIndex(0); setShowBack(false); }
-    catch (error) { Alert.alert('Қайталау сақталмады', error instanceof Error ? error.message : 'Қайта көріңіз.'); }
+    catch (error) { Alert.alert(msg('uiCouldNotSaveReview'), error instanceof Error ? error.message : msg('uiTryAgain')); }
   };
 
-  return <AppScreen title="Сөз қайталау" subtitle={loaded && queue.length ? `${index + 1} / ${queue.length} сөз` : 'Есте сақтау жаттығуы'} scroll={false} contentStyle={styles.content} right={<TouchableOpacity style={[styles.close, { backgroundColor: palette.iconContainer }]} onPress={() => router.back()} accessibilityLabel="Жабу"><X size={20} color={palette.icon} /></TouchableOpacity>}>
-    {!loaded ? <Text style={styles.loading}>Қайталау дайындалып жатыр…</Text> : !queue.length ? <View style={styles.doneWrap}><View style={styles.doneIcon}><Sparkles size={29} color={palette.accent} /></View><Text style={styles.doneTitle}>{reviewed ? 'Керемет жұмыс!' : 'Бүгінге сөз жоқ'}</Text><Text style={styles.doneBody}>{reviewed ? `${reviewed} сөз қайталанды. ${correct} сөз есіңізде қалды.` : 'Жаңа сөз қоссаңыз, кейін қайталауға келеді.'}</Text><View style={styles.summary}><Text style={styles.summaryText}>Келесі шолу күні бойынша жоспарланады</Text></View><TouchableOpacity style={styles.doneButton} onPress={() => router.back()}><Text style={styles.doneButtonText}>Сөздікке қайту</Text></TouchableOpacity></View> : !card ? <Text style={styles.loading}>Сөз дайындалып жатыр…</Text> : <>
+  return <AppScreen title={t('review')} subtitle={loaded && queue.length ? format('wordPosition', index + 1, queue.length) : msg('uiMemoryPractice')} scroll={false} contentStyle={styles.content} right={<TouchableOpacity style={[styles.close, { backgroundColor: palette.iconContainer }]} onPress={() => router.back()} accessibilityLabel={t('close')}><X size={20} color={palette.icon} /></TouchableOpacity>}>
+    {!loaded ? <Text style={styles.loading}>{msg('uiPreparingReview')}</Text> : !queue.length ? <View style={styles.doneWrap}><View style={styles.doneIcon}><Sparkles size={29} color={palette.accent} /></View><Text style={styles.doneTitle}>{reviewed ? msg('uiWellDone') : msg('uiNoWordsDueToday')}</Text><Text style={styles.doneBody}>{reviewed ? format('reviewResult', reviewed, correct) : msg('uiNewWordsWillAppearInFutureReviews')}</Text><View style={styles.summary}><Text style={styles.summaryText}>{msg('uiScheduledByNextReviewDate')}</Text></View><TouchableOpacity style={styles.doneButton} onPress={() => router.back()}><Text style={styles.doneButtonText}>{msg('uiBackToDictionary')}</Text></TouchableOpacity></View> : !card ? <Text style={styles.loading}>{msg('uiPreparingWord')}</Text> : <>
       <View style={styles.sessionProgress}><View style={[styles.progressBar, { width: `${Math.max(3, Math.round((reviewed / Math.max(1, reviewed + queue.length)) * 100))}%` }]} /></View>
       <View style={styles.cardArea}><GestureDetector gesture={pan}><Animated.View style={[styles.flashcard, { backgroundColor: palette.cardBackground, borderColor: palette.border }, animatedStyle]}>
-        <View style={styles.cardTop}><Text style={styles.cardLabel}>{showBack ? 'АУДАРМАСЫ' : 'СӨЗ'}</Text><Text style={styles.cardCount}>{index + 1} / {queue.length}</Text></View>
+        <View style={styles.cardTop}><Text style={styles.cardLabel}>{showBack ? msg('uiTranslation') : msg('uiWord')}</Text><Text style={styles.cardCount}>{index + 1} / {queue.length}</Text></View>
         <TouchableOpacity activeOpacity={0.92} onPress={flipCard} style={styles.cardFace}>
           <Text style={styles.word}>{showBack ? card.translation : card.source}</Text>
           {showBack && card.example ? <Text style={styles.example}>“{card.example}”{card.exampleTranslation ? `\n${card.exampleTranslation}` : ''}</Text> : null}
           {showBack && card.notes ? <Text style={styles.notes}>{card.notes}</Text> : null}
-          <View style={styles.flipHint}><RotateCcw size={14} color={palette.muted} /><Text style={styles.flipText}>Бетін аудару үшін түртіңіз</Text></View>
+          <View style={styles.flipHint}><RotateCcw size={14} color={palette.muted} /><Text style={styles.flipText}>{msg('uiTapToFlip')}</Text></View>
         </TouchableOpacity>
       </Animated.View></GestureDetector></View>
-      <View style={styles.navRow}><TouchableOpacity onPress={() => advance(-1)} disabled={index === 0} style={styles.nav}><ArrowLeft size={18} color={index === 0 ? palette.disabledText : palette.ink} /><Text style={[styles.navText, index === 0 ? { color: palette.secondaryText } : null]}>Алдыңғы</Text></TouchableOpacity><TouchableOpacity onPress={() => advance(1)} disabled={index >= queue.length - 1} style={styles.nav}><Text style={[styles.navText, index >= queue.length - 1 ? { color: palette.secondaryText } : null]}>Келесі</Text><ArrowRight size={18} color={index >= queue.length - 1 ? palette.disabledText : palette.ink} /></TouchableOpacity></View>
-      <View style={styles.answers}><TouchableOpacity onPress={() => void answer(false)} style={styles.again}><RotateCcw size={17} color={palette.accentForeground} /><Text style={styles.againText}>Қиын болды</Text><Text style={styles.interval}>1 күн</Text></TouchableOpacity><TouchableOpacity onPress={() => void answer(true)} style={styles.remembered}><Check size={18} color={palette.onAccent} /><Text style={styles.rememberedText}>Есімде қалды</Text><Text style={styles.intervalLight}>{addLocalDays(localDate(), Math.min(30, [1, 3, 7, 14, 30][Math.min(card.repetitions, 4)] ?? 30))}</Text></TouchableOpacity></View>
-      <Text style={styles.tip}>Солға/оңға сырғытып сөз ауыстырыңыз</Text>
+      <View style={styles.navRow}><TouchableOpacity onPress={() => advance(-1)} disabled={index === 0} style={styles.nav}><ArrowLeft size={18} color={index === 0 ? palette.disabledText : palette.ink} /><Text style={[styles.navText, index === 0 ? { color: palette.secondaryText } : null]}>{t('previous')}</Text></TouchableOpacity><TouchableOpacity onPress={() => advance(1)} disabled={index >= queue.length - 1} style={styles.nav}><Text style={[styles.navText, index >= queue.length - 1 ? { color: palette.secondaryText } : null]}>{t('next')}</Text><ArrowRight size={18} color={index >= queue.length - 1 ? palette.disabledText : palette.ink} /></TouchableOpacity></View>
+      <View style={styles.answers}><TouchableOpacity onPress={() => void answer(false)} style={styles.again}><RotateCcw size={17} color={palette.accentForeground} /><Text style={styles.againText}>{msg('uiThatWasDifficult')}</Text><Text style={styles.interval}>{msg('ui1Day')}</Text></TouchableOpacity><TouchableOpacity onPress={() => void answer(true)} style={styles.remembered}><Check size={18} color={palette.onAccent} /><Text style={styles.rememberedText}>{msg('uiRemembered')}</Text><Text style={styles.intervalLight}>{addLocalDays(localDate(), Math.min(30, [1, 3, 7, 14, 30][Math.min(card.repetitions, 4)] ?? 30))}</Text></TouchableOpacity></View>
+      <Text style={styles.tip}>{msg('uiSwipeLeftOrRightToChangeWords')}</Text>
     </>}
   </AppScreen>;
 }

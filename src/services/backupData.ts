@@ -9,7 +9,7 @@ const allowedColumns: Record<BackupTableName, string[]> = {
   media_assets: ['id', 'entry_id', 'relative_path', 'mime_type', 'created_at'],
   notebook_pages: ['id', 'notebook_id', 'title', 'content', 'blocks_json', 'sort_order', 'created_at', 'updated_at'],
   notebook_page_media: ['page_id', 'relative_path'],
-  tasks: ['id', 'notebook_id', 'task_date', 'title', 'priority', 'due_time', 'completed', 'sort_order', 'created_at'],
+  tasks: ['id', 'notebook_id', 'task_date', 'title', 'priority', 'due_time', 'reminder_id', 'completed', 'sort_order', 'created_at'],
   vocabulary_words: ['id', 'source', 'translation', 'source_language', 'target_language', 'example', 'example_translation', 'notes', 'favorite', 'learned', 'repetitions', 'next_review', 'created_at'],
   vocabulary_entries: ['id', 'notebook_id', 'example', 'example_translation', 'notes', 'tags_json', 'favorite', 'learned', 'repetitions', 'next_review', 'created_at', 'updated_at'],
   vocabulary_translations: ['id', 'entry_id', 'language_code', 'value', 'display_order'],
@@ -36,7 +36,10 @@ export function normalizeBackupData(value: unknown): BackupData | null {
   for (const notebook of tables.notebooks) {
     if (typeof notebook.type !== 'string') notebook.type = notebook.id === 'diary' ? 'journal' : notebook.id === 'plans' ? 'planner' : notebook.id === 'vocabulary' ? 'vocabulary' : 'general';
   }
-  for (const task of tables.tasks) if (!Object.hasOwn(task, 'notebook_id')) task.notebook_id = null;
+  for (const task of tables.tasks) {
+    if (!Object.hasOwn(task,'notebook_id')) task.notebook_id = null;
+    if (!Object.hasOwn(task,'reminder_id')) task.reminder_id = null;
+  }
   for (const entry of tables.vocabulary_entries) if (!Object.hasOwn(entry, 'tags_json')) entry.tags_json = '[]';
   return { schemaVersion: 2, tables };
 }
@@ -70,7 +73,7 @@ export function validateBackupData(value: unknown): value is BackupData {
   if (!rows.media_assets.every((row) => ['id', 'relative_path', 'mime_type', 'created_at'].every((key) => text(row, key)) && nullableText(row, 'entry_id'))) return false;
   if (!rows.notebook_pages.every((row) => ['id', 'notebook_id', 'title', 'content', 'blocks_json', 'created_at', 'updated_at'].every((key) => text(row, key)) && number(row, 'sort_order') && checkBlocks(row.blocks_json))) return false;
   if (!rows.notebook_page_media.every((row) => text(row, 'page_id') && text(row, 'relative_path'))) return false;
-  if (!rows.tasks.every((row) => ['id', 'task_date', 'title', 'created_at'].every((key) => text(row, key)) && nullableText(row, 'notebook_id') && ['priority', 'completed', 'sort_order'].every((key) => number(row, key)) && nullableText(row, 'due_time'))) return false;
+  if (!rows.tasks.every((row) => ['id', 'task_date', 'title', 'created_at'].every((key) => text(row, key)) && nullableText(row, 'notebook_id') && ['priority', 'completed', 'sort_order'].every((key) => number(row, key)) && nullableText(row, 'due_time') && (row.reminder_id === null || row.reminder_id === 'lumi-task-'+row.id))) return false;
   if (!rows.vocabulary_words.every((row) => ['id', 'source', 'translation', 'source_language', 'target_language', 'example', 'example_translation', 'notes', 'next_review', 'created_at'].every((key) => text(row, key)) && ['favorite', 'learned', 'repetitions'].every((key) => number(row, key)))) return false;
   if (!rows.vocabulary_entries.every((row) => text(row, 'id') && nullableText(row, 'notebook_id') && ['example', 'example_translation', 'notes', 'tags_json', 'next_review', 'created_at', 'updated_at'].every((key) => text(row, key)) && (() => { try { const tags: unknown = JSON.parse(String(row.tags_json)); return Array.isArray(tags) && tags.every((tag) => typeof tag === 'string'); } catch { return false; } })() && ['favorite', 'learned', 'repetitions'].every((key) => number(row, key)))) return false;
   if (!rows.vocabulary_translations.every((row) => ['id', 'entry_id', 'language_code', 'value'].every((key) => text(row, key)) && number(row, 'display_order'))) return false;

@@ -1,3 +1,4 @@
+import { currentMessage as msg, useTranslation } from '@/localization/useLanguage';
 import { coverTextColor } from '@/services/appearance';
 import type { Palette as AppPalette } from '@/services/appearance';
 import { useState } from 'react';
@@ -5,7 +6,8 @@ import { Text, View, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleShe
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { BookHeart, Check, Fingerprint, LockKeyhole, ShieldCheck, Sparkles } from 'lucide-react-native';
-import { AppScreen, Card, PrimaryButton, TextField, useAppAppearance, usePaletteStyles } from '@/components/ui';
+import { AppScreen, Card, PrimaryButton, useAppAppearance, usePaletteStyles } from '@/components/ui';
+import { NewPin } from '@/components/PinPad';
 import { themes, themeIds } from '@/themes/registry';
 import type { ThemeId } from '@/types/models';
 import { setBiometricEnabled, setPin } from '@/services/security';
@@ -13,31 +15,31 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { writeSetting } from '@/database/settings';
 
 export default function OnboardingScreen() {
+  const t = useTranslation();
   const styles = usePaletteStyles(createStyles);
   const { palette } = useAppAppearance();
   const db = useSQLiteContext();
   const [theme, setTheme] = useState<ThemeId>('classic');
   const [pin, setPinValue] = useState('');
-  const [pinAgain, setPinAgain] = useState('');
   const [showPin, setShowPin] = useState(false);
   const [biometrics, setBiometrics] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const finish = async () => {
-    if (pin && (pin.length < 4 || pin !== pinAgain)) { Alert.alert('PIN тексеріңіз', 'Екі өріске бірдей, кемінде төрт сан енгізіңіз.'); return; }
-    if (biometrics && !pin) { Alert.alert('Алдымен PIN орнатыңыз', 'Биометрия PIN қорғанысымен бірге жұмыс істейді.'); return; }
+    if (showPin && !pin) return;
+    if (biometrics && !pin) { Alert.alert(msg('uiSetAPinFirst'), msg('uiBiometricsRequiresPinProtection')); return; }
     setSaving(true);
     try {
       if (biometrics) {
         const [hardware, enrolled] = await Promise.all([LocalAuthentication.hasHardwareAsync(), LocalAuthentication.isEnrolledAsync()]);
-        if (!hardware || !enrolled) { Alert.alert('Биометрия қолжетімсіз', 'Құрылғыда саусақ ізі немесе бет тану бапталуы керек.'); return; }
+        if (!hardware || !enrolled) { Alert.alert(msg('uiBiometricsUnavailable'), msg('uiSetUpFingerprintOrFaceRecognitionOn')); return; }
       }
       if (pin) await setPin(pin);
       await setBiometricEnabled(Boolean(pin && biometrics));
       await writeSetting(db, 'default_theme', theme);
       await writeSetting(db, 'onboarding_complete', 'true');
       router.replace('/(tabs)');
-    } catch (error) { Alert.alert('Сақтау қатесі', error instanceof Error ? error.message : 'Қайта көріңіз.'); }
+    } catch (error) { Alert.alert(msg('uiSaveError'), error instanceof Error ? error.message : msg('uiTryAgain')); }
     finally { setSaving(false); }
   };
 
@@ -45,20 +47,20 @@ export default function OnboardingScreen() {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <View style={styles.logo}><Text style={styles.logoText}>L</Text><Sparkles size={21} color={palette.accent} style={{ position: 'absolute', right: 9, top: 8 }} /></View>
-        <Text style={styles.title}>LUMI</Text><Text style={styles.subtitle}>Жеке әлемің</Text>
+        <Text style={styles.title}>LUMI</Text><Text style={styles.subtitle}>{t('tagline')}</Text>
         <View style={styles.benefits}>
-          <Card style={styles.benefit}><BookHeart size={20} color={palette.accent} /><View style={{ flex: 1 }}><Text style={styles.benefitTitle}>Кітаптай күнделік</Text><Text style={styles.benefitText}>Жазба, жоспар мен сөздік бір шаңырақта.</Text></View></Card>
-          <Card style={styles.benefit}><ShieldCheck size={20} color={palette.green} /><View style={{ flex: 1 }}><Text style={styles.benefitTitle}>Жеке кеңістік</Text><Text style={styles.benefitText}>Мазмұн құрылғыңызда сақталады. Интернет қажет емес.</Text></View></Card>
-          <Card style={styles.benefit}><LockKeyhole size={20} color={palette.accent} /><View style={{ flex: 1 }}><Text style={styles.benefitTitle}>Өзіңіз басқарасыз</Text><Text style={styles.benefitText}>Қосымшаны өшірмес бұрын сақтық көшірме жасаңыз.</Text></View></Card>
+          <Card style={styles.benefit}><BookHeart size={20} color={palette.accent} /><View style={{ flex: 1 }}><Text style={styles.benefitTitle}>{msg('uiBookStyleJournal')}</Text><Text style={styles.benefitText}>{msg('uiJournalPlannerAndDictionaryInOnePlace')}</Text></View></Card>
+          <Card style={styles.benefit}><ShieldCheck size={20} color={palette.green} /><View style={{ flex: 1 }}><Text style={styles.benefitTitle}>{t('privateSpace')}</Text><Text style={styles.benefitText}>{msg('uiYourContentStaysOnThisDeviceAnd')}</Text></View></Card>
+          <Card style={styles.benefit}><LockKeyhole size={20} color={palette.accent} /><View style={{ flex: 1 }}><Text style={styles.benefitTitle}>{msg('uiYouAreInControl')}</Text><Text style={styles.benefitText}>{msg('uiBackUpYourDataBeforeUninstalling')}</Text></View></Card>
         </View>
-        <Text style={styles.section}>Алғашқы дәптер стилі</Text>
+        <Text style={styles.section}>{msg('uiFirstNotebookStyle')}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingBottom: 4 }}>
           {themeIds.map((id) => { const item = themes[id]; return <TouchableOpacity key={id} onPress={() => setTheme(id)} style={[styles.theme, { backgroundColor: item.cover, borderColor: theme === id ? item.accent : 'transparent' }]}><Text style={{ color: coverTextColor(item.cover), fontFamily: 'serif', fontSize: 21 }}>{item.ornament}</Text><Text style={[styles.themeName, { color: coverTextColor(item.cover) }]}>{item.name}</Text>{theme === id ? <Check size={14} color={coverTextColor(item.cover)} style={styles.selected} /> : null}</TouchableOpacity>; })}
         </ScrollView>
-        <TouchableOpacity onPress={() => { if (showPin) setBiometrics(false); setShowPin(!showPin); }} style={styles.pinToggle}><Fingerprint size={19} color={palette.accent} /><Text style={styles.pinToggleText}>{showPin ? 'PIN-ді қазір орнатпау' : 'Қосымша PIN орнату (қалауыңызша)'}</Text></TouchableOpacity>
-        {showPin ? <View style={styles.pinFields}><TextField label="4–8 сандық PIN" value={pin} onChangeText={(v) => setPinValue(v.replace(/\D/gu, '').slice(0, 8))} secureTextEntry keyboardType="number-pad" /><TextField label="PIN-ді қайталау" value={pinAgain} onChangeText={(v) => setPinAgain(v.replace(/\D/gu, '').slice(0, 8))} secureTextEntry keyboardType="number-pad" /><View style={styles.biometricRow}><View style={{ flex: 1 }}><Text style={styles.biometricsTitle}>Биометриямен ашу</Text><Text style={styles.biometricsHint}>Құрылғы қолдаса, PIN орнына саусақ ізі не бет тану</Text></View><Switch value={biometrics} onValueChange={setBiometrics} trackColor={{ true: palette.accent }} /></View></View> : null}
-        <PrimaryButton title={saving ? 'Дайындалып жатыр…' : 'LUMI-ді бастау'} onPress={() => void finish()} disabled={saving} style={{ marginTop: 22 }} />
-        <Text style={styles.footer}>Сақтық көшірме баптаулардан қолжетімді</Text>
+        <TouchableOpacity onPress={() => { if (showPin) {setBiometrics(false); setPinValue('');} setShowPin(!showPin); }} style={styles.pinToggle}><Fingerprint size={19} color={palette.accent} /><Text style={styles.pinToggleText}>{showPin ? msg('uiSkipPinForNow') : msg('uiSetAnOptionalPin')}</Text></TouchableOpacity>
+        {showPin ? <View style={styles.pinFields}>{pin ? <Text style={{color:palette.ink}}>{msg('uiPinConfirmed')}</Text> : <NewPin onSave={async value => setPinValue(value)} />}<View style={styles.biometricRow}><View style={{ flex: 1 }}><Text style={styles.biometricsTitle}>{msg('uiUnlockWithBiometrics')}</Text><Text style={styles.biometricsHint}>{msg('uiUseFingerprintOrFaceRecognitionIfSupported')}</Text></View><Switch value={biometrics} onValueChange={setBiometrics} trackColor={{ true: palette.accent }} /></View></View> : null}
+        <PrimaryButton title={saving ? msg('uiPreparing') : msg('uiStartLumi')} onPress={() => void finish()} disabled={saving || (showPin && !pin)} style={{ marginTop: 22 }} />
+        <Text style={styles.footer}>{msg('uiBackupsAreAvailableInSettings')}</Text>
       </ScrollView>
     </KeyboardAvoidingView>
   </AppScreen>;

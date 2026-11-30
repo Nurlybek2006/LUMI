@@ -1,3 +1,4 @@
+import { format as formatMessage, currentMessage as msg, useTranslation } from '@/localization/useLanguage';
 import type { Palette as AppPalette } from '@/services/appearance';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type TextInputInstance } from 'react-native';
@@ -20,6 +21,7 @@ type Payload = { notebookId: string; title: string; blocks: EntryBlock[]; conten
 const blankBlock = (): EntryBlock => ({ id: randomUUID(), type: 'paragraph', text: '' });
 
 export default function GeneralNoteEditor() {
+  const t = useTranslation();
   const styles = usePaletteStyles(createStyles);
   const { palette } = useAppAppearance();
   const { id, pageId } = useLocalSearchParams<{ id: string; pageId?: string }>();
@@ -29,7 +31,7 @@ export default function GeneralNoteEditor() {
   const [blocks, setBlocks] = useState<EntryBlock[]>([blankBlock()]);
   const [loaded, setLoaded] = useState(false);
   const [documentId] = useState(() => pageId ?? randomUUID());
-  const [saveState, setSaveState] = useState('Өзгеріс сақталды');
+  const [saveState, setSaveState] = useState(msg('uiChangesSaved'));
   const [undoItems, setUndoItems] = useState<EntryBlock[][]>([]);
   const [redoItems, setRedoItems] = useState<EntryBlock[][]>([]);
   const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
@@ -42,14 +44,14 @@ export default function GeneralNoteEditor() {
     return new SaveQueue<Payload>(async (payload) => {
     // Бос жаңа бет жазылмайды; бет бір рет сақталса, кейінгі өзгерістер (мәтінді өшіру де) сол бетке жазылады.
     const persisted = Boolean(await getNotebookPage(db, activePageId));
-    if (!shouldPersistPage(payload, persisted)) { setSaveState('Жаңа бет'); return; }
-    await saveNotebookPage(db, payload, activePageId); setSaveState('Сақталды');
+    if (!shouldPersistPage(payload, persisted)) { setSaveState(msg('newPage')); return; }
+    await saveNotebookPage(db, payload, activePageId); setSaveState(msg('uiSaved'));
     try { await pruneUnusedMedia(db); } catch { /* Сақталған бетке тазалау қатесі әсер етпейді. */ }
     });
   }, [db, documentId]);
 
   const flush = useCallback(async () => { if (latest.current) await queue.enqueue(latest.current); await queue.flush(); }, [queue]);
-  const report = useCallback((error: unknown) => { setSaveState(error instanceof Error ? `Сақтау қатесі: ${error.message}` : 'Сақтау қатесі'); }, []);
+  const report = useCallback((error: unknown) => { setSaveState(error instanceof Error ? formatMessage('saveError', error.message) : msg('uiSaveError')); }, []);
   useFocusEffect(useCallback(() => {
     let active = true;
     void (async () => {
@@ -69,7 +71,7 @@ export default function GeneralNoteEditor() {
     const payload: Payload = { notebookId: id, title, blocks, content: blocks.map((block) => block.text ?? '').join('\n\n') };
     latest.current = payload;
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => { timer.current = null; setSaveState('Сақталып жатыр…'); void queue.enqueue(payload).catch(report); }, 700);
+    timer.current = setTimeout(() => { timer.current = null; setSaveState(msg('uiSavingChanges')); void queue.enqueue(payload).catch(report); }, 700);
     return () => { if (timer.current) clearTimeout(timer.current); };
   }, [blocks, id, loaded, queue, report, title]);
 
@@ -83,7 +85,7 @@ export default function GeneralNoteEditor() {
     const next = blockRef.current.map((block) => block.id === blockId ? { ...block, text } : block); blockRef.current = next; setBlocks(next);
   };
   const add = (type: EntryBlock['type'], level?: 1 | 2 | 3, ordered?: boolean) => {
-    const block: EntryBlock = { id: randomUUID(), type, ...(type !== 'image' ? { text: '' } : {}), ...(type === 'checklist' ? { checked: false } : {}), ...(type === 'heading' && level ? { level } : {}), ...(type === 'list' && ordered !== undefined ? { ordered } : {}), ...(type === 'vocabulary_columns' ? { columns: [{ languageCode: 'kk', title: 'Қазақша', cells: [''] }, { languageCode: 'ru', title: 'Орысша', cells: [''] }, { languageCode: 'en', title: 'Ағылшынша', cells: [''] }] } : {}) };
+    const block: EntryBlock = { id: randomUUID(), type, ...(type !== 'image' ? { text: '' } : {}), ...(type === 'checklist' ? { checked: false } : {}), ...(type === 'heading' && level ? { level } : {}), ...(type === 'list' && ordered !== undefined ? { ordered } : {}), ...(type === 'vocabulary_columns' ? { columns: [{ languageCode: 'kk', title: msg('uiKazakh'), cells: [''] }, { languageCode: 'ru', title: msg('uiRussian'), cells: [''] }, { languageCode: 'en', title: msg('uiEnglish'), cells: [''] }] } : {}) };
     changeBlocks((current) => [...current, block]);
     if (type !== 'image' && type !== 'vocabulary_columns') requestAnimationFrame(() => inputs.current[block.id]?.focus());
   };
@@ -107,48 +109,48 @@ export default function GeneralNoteEditor() {
     const result = await withExternalActivity(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 0.85 }));
     if (result.canceled || !result.assets[0]) return;
     try { const uri = await storeImage(result.assets[0].uri); changeBlocks((current) => { const image: EntryBlock = { id: randomUUID(), type: 'image', uri }; const index = current.findIndex((block) => block.id === focusedBlockId); return index < 0 ? [...current, image] : [...current.slice(0, index + 1), image, ...current.slice(index + 1)]; }); }
-    catch (error) { Alert.alert('Сурет қосылмады', error instanceof Error ? error.message : 'Қайталап көріңіз.'); }
+    catch (error) { Alert.alert(msg('uiCouldNotAddImage'), error instanceof Error ? error.message : msg('uiPleaseTryAgain')); }
   };
-  const done = async () => { try { if (timer.current) { clearTimeout(timer.current); timer.current = null; } await flush(); router.back(); } catch (error) { report(error); Alert.alert('Өзгеріс сақталмады', error instanceof Error ? error.message : 'Қайталап көріңіз.'); } };
+  const done = async () => { try { if (timer.current) { clearTimeout(timer.current); timer.current = null; } await flush(); router.back(); } catch (error) { report(error); Alert.alert(msg('uiChangesCouldNotBeSaved'), error instanceof Error ? error.message : msg('uiPleaseTryAgain')); } };
   const theme = useNotebookTheme(book?.themeId ?? 'warm');
   const activeBlock = blocks.find((block) => block.id === focusedBlockId);
-  if (loaded && !book) return <AppScreen title="Дәптер табылмады" subtitle="Бұл дәптер өшірілген немесе сілтемесі жарамсыз." right={<TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')}><Text style={{ color: palette.accent }}>Артқа</Text></TouchableOpacity>} />;
-  return <AppScreen title="Жазба редакторы" subtitle={saveState} themeId={book?.themeId ?? 'warm'} scroll={false} contentStyle={{ paddingHorizontal: 13, paddingBottom: 0 }} right={<TouchableOpacity onPress={() => void done()} style={styles.done}><Save size={16} color={palette.selectedText} /><Text style={styles.doneText}>Дайын</Text></TouchableOpacity>}>
+  if (loaded && !book) return <AppScreen title={msg('uiNotebookNotFound')} subtitle={msg('uiThisNotebookWasDeletedOrTheLink')} right={<TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')}><Text style={{ color: palette.accent }}>{t('back')}</Text></TouchableOpacity>} />;
+  return <AppScreen title={t('write')} subtitle={saveState} themeId={book?.themeId ?? 'warm'} scroll={false} contentStyle={{ paddingHorizontal: 13, paddingBottom: 0 }} right={<TouchableOpacity onPress={() => void done()} style={styles.done}><Save size={16} color={palette.selectedText} /><Text style={styles.doneText}>{t('done')}</Text></TouchableOpacity>}>
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={8}>
       <View style={styles.toolbar}>
         <TouchableOpacity onPress={() => history('undo')} disabled={!undoItems.length} style={styles.tool}><Undo2 size={17} color={undoItems.length ? palette.accent : palette.disabledText} /></TouchableOpacity>
         <TouchableOpacity onPress={() => history('redo')} disabled={!redoItems.length} style={styles.tool}><Redo2 size={17} color={redoItems.length ? palette.accent : palette.disabledText} /></TouchableOpacity>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.tools}>
-          <Tool label="Мәтін" active={activeBlock?.type === 'paragraph'} icon={<List size={15} color={palette.accent} />} onPress={() => add('paragraph')} />
+          <Tool label={msg('uiText')} active={activeBlock?.type === 'paragraph'} icon={<List size={15} color={palette.accent} />} onPress={() => add('paragraph')} />
           <Tool label="H1" active={activeBlock?.type === 'heading' && activeBlock.level === 1} icon={<Heading1 size={15} color={palette.accent} />} onPress={() => add('heading', 1)} />
           <Tool label="H2" active={activeBlock?.type === 'heading' && activeBlock.level === 2} icon={<Heading2 size={15} color={palette.accent} />} onPress={() => add('heading', 2)} />
           <Tool label="H3" active={activeBlock?.type === 'heading' && activeBlock.level === 3} icon={<Heading3 size={15} color={palette.accent} />} onPress={() => add('heading', 3)} />
-          <Tool label="Қалың" active={activeBlock?.text?.includes('**') ?? false} icon={<Bold size={15} color={palette.accent} />} onPress={() => { if (activeBlock) format(activeBlock, '**'); }} />
-          <Tool label="Көлбеу" active={activeBlock?.text?.includes('_') ?? false} icon={<Italic size={15} color={palette.accent} />} onPress={() => { if (activeBlock) format(activeBlock, '_'); }} />
-          <Tool label="Тізім" active={activeBlock?.type === 'list' && !activeBlock.ordered} icon={<List size={15} color={palette.accent} />} onPress={() => add('list', undefined, false)} />
-          <Tool label="Нөмір" active={activeBlock?.type === 'list' && activeBlock.ordered} icon={<ListOrdered size={15} color={palette.accent} />} onPress={() => add('list', undefined, true)} />
-          <Tool label="Белгі" active={activeBlock?.type === 'checklist'} icon={<CheckSquare size={15} color={palette.accent} />} onPress={() => add('checklist')} />
-          <Tool label="Дәйексөз" active={activeBlock?.type === 'quote'} icon={<Quote size={15} color={palette.accent} />} onPress={() => add('quote')} />
-          <Tool label="Код" active={activeBlock?.type === 'code'} icon={<Code2 size={15} color={palette.accent} />} onPress={() => add('code')} />
-          <Tool label="Кесте" active={activeBlock?.type === 'vocabulary_columns'} icon={<List size={15} color={palette.accent} />} onPress={() => add('vocabulary_columns')} />
-          <Tool label="Сурет" icon={<ImagePlus size={15} color={palette.accent} />} onPress={() => void addImage()} />
+          <Tool label={msg('uiBold')} active={activeBlock?.text?.includes('**') ?? false} icon={<Bold size={15} color={palette.accent} />} onPress={() => { if (activeBlock) format(activeBlock, '**'); }} />
+          <Tool label={msg('uiItalic')} active={activeBlock?.text?.includes('_') ?? false} icon={<Italic size={15} color={palette.accent} />} onPress={() => { if (activeBlock) format(activeBlock, '_'); }} />
+          <Tool label={msg('uiList')} active={activeBlock?.type === 'list' && !activeBlock.ordered} icon={<List size={15} color={palette.accent} />} onPress={() => add('list', undefined, false)} />
+          <Tool label={msg('uiNumberedList')} active={activeBlock?.type === 'list' && activeBlock.ordered} icon={<ListOrdered size={15} color={palette.accent} />} onPress={() => add('list', undefined, true)} />
+          <Tool label={msg('uiCheckbox')} active={activeBlock?.type === 'checklist'} icon={<CheckSquare size={15} color={palette.accent} />} onPress={() => add('checklist')} />
+          <Tool label={msg('uiQuote')} active={activeBlock?.type === 'quote'} icon={<Quote size={15} color={palette.accent} />} onPress={() => add('quote')} />
+          <Tool label={msg('uiCode')} active={activeBlock?.type === 'code'} icon={<Code2 size={15} color={palette.accent} />} onPress={() => add('code')} />
+          <Tool label={msg('uiTable')} active={activeBlock?.type === 'vocabulary_columns'} icon={<List size={15} color={palette.accent} />} onPress={() => add('vocabulary_columns')} />
+          <Tool label={msg('uiImage')} icon={<ImagePlus size={15} color={palette.accent} />} onPress={() => void addImage()} />
         </ScrollView>
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
         <View style={[styles.paper, { backgroundColor: theme.page, borderColor: theme.line }]}>
-          <Text style={[styles.brand, { color: theme.muted }]}>L U M I · {book?.title ?? 'Дәптер'}</Text>
-          <TextInput value={title} onChangeText={changeTitle} placeholder="Бет атауы (міндетті емес)" placeholderTextColor={theme.muted} style={[styles.title, { color: theme.ink, borderColor: theme.line }]} maxLength={120} returnKeyType="next" />
+          <Text style={[styles.brand, { color: theme.muted }]}>L U M I · {book?.title ?? msg('notebook')}</Text>
+          <TextInput value={title} onChangeText={changeTitle} placeholder={msg('uiPageTitleOptional')} placeholderTextColor={theme.muted} style={[styles.title, { color: theme.ink, borderColor: theme.line }]} maxLength={120} returnKeyType="next" />
           {loaded ? blocks.map((block, index) => <View key={block.id} style={[styles.block, { borderColor: theme.line }, block.type === 'quote' ? { borderLeftColor: theme.accent, borderLeftWidth: 3, paddingLeft: 9 } : null, block.type === 'code' ? styles.codeBlock : null]}>
             {block.type === 'image' && block.uri ? <View><Image source={{ uri: mediaUri(block.uri) }} style={styles.image} resizeMode="contain" /><TouchableOpacity onPress={() => remove(block.id)} style={styles.deleteImage}><Trash2 size={15} color="#FFF" /></TouchableOpacity></View> : null}
             {block.type === 'vocabulary_columns' ? <VocabularyColumnsBlock block={block} editable onChange={(next) => changeBlocks((current) => current.map((item) => item.id === block.id ? next : item))} /> : null}
             {block.type !== 'image' && block.type !== 'vocabulary_columns' ? <View style={styles.textRow}>
               {block.type === 'checklist' ? <TouchableOpacity onPress={() => changeBlocks((current) => current.map((item) => item.id === block.id ? { ...item, checked: !item.checked } : item))} style={[styles.checkbox, block.checked ? styles.checked : null]}><Text style={{ color: palette.onAccent }}>{block.checked ? '✓' : ''}</Text></TouchableOpacity> : null}
               {block.type === 'list' ? <Text style={styles.listMark}>{block.ordered ? `${index + 1}.` : '•'}</Text> : null}
-              <TextInput ref={(ref) => { inputs.current[block.id] = ref; }} value={block.text ?? ''} autoFocus={!pageId && index === 0} onFocus={() => setFocusedBlockId(block.id)} onChangeText={(value) => setText(block.id, value)} onSelectionChange={(event) => { selections.current[block.id] = event.nativeEvent.selection; }} placeholder={block.type === 'heading' ? 'Тақырып' : block.type === 'quote' ? 'Дәйексөз' : block.type === 'code' ? 'Код' : block.type === 'checklist' ? 'Тапсырма' : 'Ойыңызды жазыңыз…'} placeholderTextColor={theme.muted} multiline style={[styles.input, { color: theme.ink }, block.type === 'heading' ? { fontSize: block.level === 1 ? 25 : block.level === 3 ? 17 : 21, fontWeight: '700', fontFamily: theme.serif } : null, block.type === 'quote' ? styles.quote : null, block.type === 'code' ? styles.code : null, block.checked ? styles.checkedText : null]} textAlignVertical="top" accessibilityLabel="Мәтін блогы" />
-              <View style={styles.blockActions}><TouchableOpacity onPress={() => move(index, -1)} accessibilityLabel="Жоғары жылжыту"><ArrowUp size={14} color={palette.muted} /></TouchableOpacity><TouchableOpacity onPress={() => move(index, 1)} accessibilityLabel="Төмен жылжыту"><ArrowDown size={14} color={palette.muted} /></TouchableOpacity><TouchableOpacity onPress={() => remove(block.id)} accessibilityLabel="Блокты өшіру"><Trash2 size={14} color={palette.red} /></TouchableOpacity></View>
+              <TextInput ref={(ref) => { inputs.current[block.id] = ref; }} value={block.text ?? ''} autoFocus={!pageId && index === 0} onFocus={() => setFocusedBlockId(block.id)} onChangeText={(value) => setText(block.id, value)} onSelectionChange={(event) => { selections.current[block.id] = event.nativeEvent.selection; }} placeholder={block.type === 'heading' ? msg('uiTheme') : block.type === 'quote' ? msg('uiQuote') : block.type === 'code' ? msg('uiCode') : block.type === 'checklist' ? t('task') : msg('uiWriteYourThoughts')} placeholderTextColor={theme.muted} multiline style={[styles.input, { color: theme.ink }, block.type === 'heading' ? { fontSize: block.level === 1 ? 25 : block.level === 3 ? 17 : 21, fontWeight: '700', fontFamily: theme.serif } : null, block.type === 'quote' ? styles.quote : null, block.type === 'code' ? styles.code : null, block.checked ? styles.checkedText : null]} textAlignVertical="top" accessibilityLabel={msg('uiTextBlock')} />
+              <View style={styles.blockActions}><TouchableOpacity onPress={() => move(index, -1)} accessibilityLabel={msg('uiMoveUp')}><ArrowUp size={14} color={palette.muted} /></TouchableOpacity><TouchableOpacity onPress={() => move(index, 1)} accessibilityLabel={msg('uiMoveDown')}><ArrowDown size={14} color={palette.muted} /></TouchableOpacity><TouchableOpacity onPress={() => remove(block.id)} accessibilityLabel={msg('uiRemoveBlock')}><Trash2 size={14} color={palette.red} /></TouchableOpacity></View>
             </View> : null}
-          </View>) : <Text style={{ color: theme.muted }}>Бет ашылып жатыр…</Text>}
-          <TouchableOpacity style={styles.addParagraph} onPress={() => add('paragraph')}><Text style={{ color: palette.accent, fontWeight: '700' }}>＋ Мәтін қосу</Text></TouchableOpacity>
+          </View>) : <Text style={{ color: theme.muted }}>{msg('uiOpeningPage')}</Text>}
+          <TouchableOpacity style={styles.addParagraph} onPress={() => add('paragraph')}><Text style={{ color: palette.accent, fontWeight: '700' }}>{msg('uiAddText')}</Text></TouchableOpacity>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

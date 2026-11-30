@@ -116,7 +116,7 @@ test('shared pager is the active reader path and owns cancellation, mode changes
   assert.match(reader, /<BookPager index=\{index\}/u);
   assert.match(pager, /gate\.cancel\(\)/u);
   assert.match(pager, /cancelAnimation\(progress\)/u);
-  assert.match(pager, /accessibilityLabel=\{step < 0 \? 'Алдыңғы бет' : 'Келесі бет'\}/u);
+  assert.match(pager, /accessibilityLabel=\{step < 0 \? msg\('uiPreviousPage'\) : msg\('uiNextPage'\)\}/u);
   assert.match(pager, /activeOffsetX\(\[-22, 22\]\)\.failOffsetY\(\[-13, 13\]\)/u);
   assert.match(pager, /if \(resolved \|\| !gate\.owns\(next\.ticket\)\) \{ image\?\.dispose\(\)/u);
   assert.match(reader, /resolvePageIndex\(rememberedPage/u);
@@ -218,7 +218,7 @@ test('editor tab routes each notebook kind explicitly and missing notebooks show
   const reader = file('app/notebook/[id].tsx');
   const editor = file('app/notebook/[id]/edit.tsx');
   for (const route of ['/notebook/[id]/edit', '/(tabs)/journal', '/(tabs)/vocabulary', '/(tabs)/planner']) assert.ok(editorTab.includes(route), `missing route ${route}`);
-  assert.match(editor, /Дәптер табылмады/u);
+  assert.match(editor, /msg\('uiNotebookNotFound'\)/u);
   assert.match(editor, /router\.canGoBack\(\) \? router\.back\(\)/u);
   assert.match(reader, /requestedPageId && generalPages\.some/u);
 });
@@ -250,13 +250,13 @@ test('vocabulary translation drafts accept three and four languages, reject dupl
 
 test('vocabulary notebook pages open the complete scrollable reader separately from word collection', () => {
   const reader = file('app/notebook/[id].tsx');
-  assert.match(reader, /Сөздік қоры · \{words\.length\}/u);
-  assert.match(reader, /Дәптер беттері · \{pages\.length\}/u);
+  assert.match(reader, /msg\('uiWordCollection'\)[^\n]{0,15}\{words\.length\}/u);
+  assert.match(reader, /msg\('uiNotebookPages'\)[^\n]{0,15}\{pages\.length\}/u);
   assert.match(reader, /pageId: page\.id/u);
   assert.match(reader, /numberOfLines=\{3\}/u);
   assert.match(reader, /<ScrollView style=\{readerStyles\.generalPageScroll\}/u);
   assert.match(reader, /page\.blocks\.map/u);
-  assert.match(reader, /'Бетті өшіру'/u);
+  assert.match(reader, /msg\('uiDeletePage'\)/u);
 });
 
 test('global search debounces requests, ignores stale responses, and routes pages to read mode', () => {

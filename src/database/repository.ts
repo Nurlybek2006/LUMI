@@ -9,12 +9,12 @@ const now = (): string => new Date().toISOString();
 
 type NotebookRow = { id: string; title: string; type: NotebookType; icon: string; theme_id: Notebook['themeId']; sort_order: number; created_at: string; updated_at: string };
 type EntryRow = { id: string; notebook_id: string; entry_date: string; title: string; content: string; blocks_json: string; mood: string | null; tags_json: string; created_at: string; updated_at: string };
-type TaskRow = { id: string; notebook_id: string | null; task_date: string; title: string; priority: number; due_time: string | null; completed: number; sort_order: number; created_at: string };
+type TaskRow = { reminder_id: string | null; id: string; notebook_id: string | null; task_date: string; title: string; priority: number; due_time: string | null; completed: number; sort_order: number; created_at: string };
 type WordRow = { id: string; source: string; translation: string; source_language: string; target_language: string; example: string; example_translation: string; notes: string; favorite: number; learned: number; repetitions: number; next_review: string; created_at: string; vocabulary_notebook_id?: string | null; vocabulary_tags_json?: string | null };
 
 const notebookModel = (r: NotebookRow): Notebook => ({ id: r.id, title: r.title, type: r.type, icon: r.icon, themeId: r.theme_id, sortOrder: r.sort_order, createdAt: r.created_at, updatedAt: r.updated_at });
 const entryModel = (r: EntryRow): Entry => ({ id: r.id, notebookId: r.notebook_id, date: r.entry_date, title: r.title, content: r.content, blocks: JSON.parse(r.blocks_json) as EntryBlock[], mood: r.mood, tags: JSON.parse(r.tags_json) as string[], createdAt: r.created_at, updatedAt: r.updated_at });
-const taskModel = (r: TaskRow): PlannerTask => ({ id: r.id, date: r.task_date, title: r.title, priority: r.priority, dueTime: r.due_time, completed: Boolean(r.completed), sortOrder: r.sort_order, createdAt: r.created_at, ...(r.notebook_id ? { notebookId: r.notebook_id } : {}) });
+const taskModel = (r: TaskRow): PlannerTask => ({ id: r.id, date: r.task_date, reminderId: r.reminder_id, title: r.title, priority: r.priority, dueTime: r.due_time, completed: Boolean(r.completed), sortOrder: r.sort_order, createdAt: r.created_at, ...(r.notebook_id ? { notebookId: r.notebook_id } : {}) });
 const wordModel = (r: WordRow): VocabularyWord => ({ id: r.id, source: r.source, translation: r.translation, sourceLanguage: r.source_language, targetLanguage: r.target_language, example: r.example, exampleTranslation: r.example_translation, notes: r.notes, favorite: Boolean(r.favorite), learned: Boolean(r.learned), repetitions: r.repetitions, nextReview: r.next_review, createdAt: r.created_at, ...(r.vocabulary_notebook_id ? { notebookId: r.vocabulary_notebook_id } : {}), ...(r.vocabulary_tags_json ? { tags: JSON.parse(r.vocabulary_tags_json) as string[] } : {}) });
 
 export async function listNotebooks(db: SQLite.SQLiteDatabase): Promise<Notebook[]> {
@@ -133,17 +133,19 @@ export async function getTask(db: SQLite.SQLiteDatabase, taskId: string): Promis
   const row = await db.getFirstAsync<TaskRow>('SELECT * FROM tasks WHERE id=?', taskId);
   return row ? taskModel(row) : null;
 }
-export async function addTask(db: SQLite.SQLiteDatabase, date: string, title: string, priority = 0, dueTime: string | null = null, notebookId = 'plans'): Promise<void> {
+export async function addTask(db: SQLite.SQLiteDatabase, date: string, title: string, priority = 0, dueTime: string | null = null, notebookId = 'plans', remind = false): Promise<void> {
   const exists = await db.getFirstAsync<{ id: string }>('SELECT id FROM notebooks WHERE id=?', notebookId);
   const scopedNotebookId = exists?.id ?? null;
   const max = await db.getFirstAsync<{ max: number | null }>('SELECT MAX(sort_order) AS max FROM tasks WHERE task_date=? AND notebook_id IS ?', date, scopedNotebookId);
-  await db.runAsync('INSERT INTO tasks(id,notebook_id,task_date,title,priority,due_time,completed,sort_order,created_at) VALUES(?,?,?,?,?,?,?,?,?)', id(), scopedNotebookId, date, title.trim(), priority, dueTime, 0, (max?.max ?? -1) + 1, now());
+  const taskId = id();
+  await db.runAsync('INSERT INTO tasks(reminder_id,id,notebook_id,task_date,title,priority,due_time,completed,sort_order,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)', remind ? 'lumi-task-'+taskId : null, taskId, scopedNotebookId, date, title.trim(), priority, dueTime, 0, (max?.max ?? -1) + 1, now());
 }
-export async function updateTask(db: SQLite.SQLiteDatabase, taskId: string, patch: { title?: string; completed?: boolean; priority?: number; dueTime?: string | null }): Promise<void> {
-  if (patch.title !== undefined) await db.runAsync('UPDATE tasks SET title=? WHERE id=?', patch.title.trim(), taskId);
-  if (patch.completed !== undefined) await db.runAsync('UPDATE tasks SET completed=? WHERE id=?', patch.completed ? 1 : 0, taskId);
-  if (patch.priority !== undefined) await db.runAsync('UPDATE tasks SET priority=? WHERE id=?', patch.priority, taskId);
-  if (patch.dueTime !== undefined) await db.runAsync('UPDATE tasks SET due_time=? WHERE id=?', patch.dueTime, taskId);
+export async function updateTask(db: SQLite.SQLiteDatabase, taskId: string, patch: { remind?: boolean; title?: string; completed?: boolean; priority?: number; dueTime?: string | null }): Promise<void> {
+  await db.runAsync(
+    'UPDATE tasks SET title=COALESCE(?,title),completed=COALESCE(?,completed),priority=COALESCE(?,priority),due_time=CASE WHEN ? THEN ? ELSE due_time END,reminder_id=CASE WHEN ? THEN ? ELSE reminder_id END WHERE id=?',
+    patch.title?.trim() ?? null, patch.completed === undefined ? null : Number(patch.completed), patch.priority ?? null,
+    Number(patch.dueTime !== undefined), patch.dueTime ?? null, Number(patch.remind !== undefined), patch.remind ? 'lumi-task-'+taskId : null, taskId
+  );
 }
 export async function deleteTask(db: SQLite.SQLiteDatabase, taskId: string): Promise<void> { await db.runAsync('DELETE FROM tasks WHERE id=?', taskId); }
 export async function moveTask(db: SQLite.SQLiteDatabase, task: PlannerTask, date: string): Promise<void> {

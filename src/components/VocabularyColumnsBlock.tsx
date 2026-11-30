@@ -1,19 +1,22 @@
+import { format, currentMessage as msg, useLanguage as useInterfaceLanguage } from '@/localization/useLanguage';
 import type { Palette as AppPalette } from '@/services/appearance';
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react-native';
 import type { EntryBlock } from '@/types/models';
 import { useAppAppearance, usePaletteStyles } from '@/components/ui';
 
-const labels: Record<string, string> = { kk: 'Қазақша', ru: 'Орысша', en: 'Ағылшынша' };
+
 type Column = NonNullable<EntryBlock['columns']>[number];
 
 export function VocabularyColumnsBlock({ block, editable, onChange }: { block: EntryBlock; editable: boolean; onChange?: (next: EntryBlock) => void }) {
+  useInterfaceLanguage(state => state.language);
+  const labels: Record<string, string> = { kk: msg('uiKazakh'), ru: msg('uiRussian'), en: msg('uiEnglish') };
   const styles = usePaletteStyles(createStyles);
   const { palette } = useAppAppearance();
   const columns = block.columns?.length ? block.columns : [
-    { languageCode: 'kk', title: 'Қазақша', cells: [''] },
-    { languageCode: 'ru', title: 'Орысша', cells: [''] },
-    { languageCode: 'en', title: 'Ағылшынша', cells: [''] }
+    { languageCode: 'kk', title: msg('uiKazakh'), cells: [''] },
+    { languageCode: 'ru', title: msg('uiRussian'), cells: [''] },
+    { languageCode: 'en', title: msg('uiEnglish'), cells: [''] }
   ];
   const update = (next: Column[]) => onChange?.({ ...block, columns: next });
   const setCell = (columnIndex: number, rowIndex: number, value: string) => update(columns.map((column, index) => index !== columnIndex ? column : { ...column, cells: column.cells.map((cell, cellIndex) => cellIndex === rowIndex ? value : cell) }));
@@ -28,15 +31,15 @@ export function VocabularyColumnsBlock({ block, editable, onChange }: { block: E
   };
   const rows = Math.max(1, ...columns.map((column) => column.cells.length));
   return <View style={styles.wrap}>
-    {editable ? <View style={styles.actions}><Text style={styles.hint}>Тіл бағандары</Text><TouchableOpacity onPress={() => columns.length > 2 && update(columns.slice(0, -1))} disabled={columns.length <= 2}><X size={17} color={columns.length <= 2 ? palette.disabledText : palette.muted} /></TouchableOpacity><TouchableOpacity onPress={addColumn} disabled={columns.length >= 8}><Plus size={17} color={palette.accent} /></TouchableOpacity></View> : null}
+    {editable ? <View style={styles.actions}><Text style={styles.hint}>{msg('uiLanguageColumns')}</Text><TouchableOpacity onPress={() => columns.length > 2 && update(columns.slice(0, -1))} disabled={columns.length <= 2}><X size={17} color={columns.length <= 2 ? palette.disabledText : palette.muted} /></TouchableOpacity><TouchableOpacity onPress={addColumn} disabled={columns.length >= 8}><Plus size={17} color={palette.accent} /></TouchableOpacity></View> : null}
     <ScrollView horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled"><View style={styles.table}>
       <View style={styles.row}>{columns.map((column, columnIndex) => <View key={`${column.languageCode}-${columnIndex}`} style={[styles.cell, styles.header, columnIndex < columns.length - 1 ? styles.separator : null]}>
-        {editable ? <><TextInput placeholderTextColor={palette.placeholder} value={column.languageCode} onChangeText={(languageCode) => update(columns.map((item, index) => index === columnIndex ? { ...item, languageCode } : item))} placeholder="kk" style={styles.codeInput} autoCapitalize="none" accessibilityLabel="Тіл коды" /><TextInput placeholderTextColor={palette.placeholder} value={column.title} onChangeText={(title) => update(columns.map((item, index) => index === columnIndex ? { ...item, title } : item))} placeholder={labels[column.languageCode] ?? column.languageCode} style={styles.titleInput} accessibilityLabel="Баған атауы" /><View style={styles.order}><TouchableOpacity onPress={() => shiftColumn(columnIndex, -1)} disabled={columnIndex === 0}><ChevronLeft size={14} color={columnIndex === 0 ? palette.disabledText : palette.accent} /></TouchableOpacity><TouchableOpacity onPress={() => shiftColumn(columnIndex, 1)} disabled={columnIndex === columns.length - 1}><ChevronRight size={14} color={columnIndex === columns.length - 1 ? palette.disabledText : palette.accent} /></TouchableOpacity></View></> : <Text style={styles.title}>{column.title || labels[column.languageCode] || column.languageCode}</Text>}
+        {editable ? <><TextInput placeholderTextColor={palette.placeholder} value={column.languageCode} onChangeText={(languageCode) => update(columns.map((item, index) => index === columnIndex ? { ...item, languageCode } : item))} placeholder="kk" style={styles.codeInput} autoCapitalize="none" accessibilityLabel={msg('uiLanguageCode')} /><TextInput placeholderTextColor={palette.placeholder} value={column.title} onChangeText={(title) => update(columns.map((item, index) => index === columnIndex ? { ...item, title } : item))} placeholder={labels[column.languageCode] ?? column.languageCode} style={styles.titleInput} accessibilityLabel={msg('uiColumnName')} /><View style={styles.order}><TouchableOpacity onPress={() => shiftColumn(columnIndex, -1)} disabled={columnIndex === 0}><ChevronLeft size={14} color={columnIndex === 0 ? palette.disabledText : palette.accent} /></TouchableOpacity><TouchableOpacity onPress={() => shiftColumn(columnIndex, 1)} disabled={columnIndex === columns.length - 1}><ChevronRight size={14} color={columnIndex === columns.length - 1 ? palette.disabledText : palette.accent} /></TouchableOpacity></View></> : <Text style={styles.title}>{column.title || labels[column.languageCode] || column.languageCode}</Text>}
       </View>)}</View>
       {Array.from({ length: rows }, (_, rowIndex) => <View key={rowIndex} style={styles.row}>{columns.map((column, columnIndex) => <View key={`${column.languageCode}-${columnIndex}`} style={[styles.cell, columnIndex < columns.length - 1 ? styles.separator : null]}>
-        {editable ? <TextInput placeholderTextColor={palette.placeholder} multiline value={column.cells[rowIndex] ?? ''} onChangeText={(value) => setCell(columnIndex, rowIndex, value)} placeholder="Сөз не тіркес" style={styles.valueInput} textAlignVertical="top" accessibilityLabel={`${column.title || column.languageCode}, ${rowIndex + 1}-жол`} /> : <Text style={styles.value}>{column.cells[rowIndex] ?? ''}</Text>}
+        {editable ? <TextInput placeholderTextColor={palette.placeholder} multiline value={column.cells[rowIndex] ?? ''} onChangeText={(value) => setCell(columnIndex, rowIndex, value)} placeholder={msg('uiWordOrPhrase')} style={styles.valueInput} textAlignVertical="top" accessibilityLabel={format('tableRow', column.title || column.languageCode, rowIndex + 1)} /> : <Text style={styles.value}>{column.cells[rowIndex] ?? ''}</Text>}
       </View>)}</View>)}
-      {editable ? <TouchableOpacity onPress={() => update(columns.map((column) => ({ ...column, cells: [...column.cells, ''] })))} style={styles.addRow}><Plus size={15} color={palette.accent} /><Text style={styles.addLabel}>Жол қосу</Text></TouchableOpacity> : null}
+      {editable ? <TouchableOpacity onPress={() => update(columns.map((column) => ({ ...column, cells: [...column.cells, ''] })))} style={styles.addRow}><Plus size={15} color={palette.accent} /><Text style={styles.addLabel}>{msg('uiAddRow')}</Text></TouchableOpacity> : null}
     </View></ScrollView>
   </View>;
 }

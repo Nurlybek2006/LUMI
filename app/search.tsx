@@ -1,3 +1,4 @@
+import { currentMessage as msg, useTranslation } from '@/localization/useLanguage';
 import type { Palette as AppPalette } from '@/services/appearance';
 import { useEffect, useRef, useState } from 'react';
 import { Text, View, ScrollView, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
@@ -8,10 +9,12 @@ import { AppScreen, Card, useAppAppearance, usePaletteStyles } from '@/component
 import { searchAll } from '@/database/search';
 
 type Result = { kind: 'entry' | 'page' | 'task' | 'word' | 'notebook'; id: string; title: string; subtitle: string; date?: string; notebookId?: string };
-const labels = { entry: 'Күнделік жазбасы', page: 'Дәптер беті', task: 'Жоспар', word: 'Сөздік', notebook: 'Дәптер' } as const;
+
 const icons: Record<Result['kind'], typeof BookOpen> = { entry: BookHeart, page: FileText, task: CalendarCheck, word: Languages, notebook: BookOpen };
 
 export default function SearchScreen() {
+  const labels = { entry: msg('uiJournalEntry'), page: msg('uiNotebookPage'), task: msg('planner'), word: msg('vocabulary'), notebook: msg('notebook') } as const;
+  const t = useTranslation();
   const styles = usePaletteStyles(createStyles);
   const { palette } = useAppAppearance();
   const db = useSQLiteContext();
@@ -42,9 +45,9 @@ export default function SearchScreen() {
     else if (item.kind === 'task') router.push({ pathname: '/task/[id]', params: { id: item.id } });
     else if (item.kind === 'word') router.push({ pathname: '/(tabs)/vocabulary', params: { wordId: item.id, ...(item.notebookId ? { notebookId: item.notebookId } : {}) } });
   };
-  return <AppScreen title="Іздеу" subtitle="Жеке кітапханаңыздан табыңыз" scroll={false} contentStyle={{ paddingHorizontal: 16 }}>
-    <View style={[styles.inputRow, { backgroundColor: palette.paper, borderColor: palette.line }]}><SearchIcon size={19} color={palette.muted} /><TextInput value={query} onChangeText={setQuery} placeholder="Сөз, тақырып, жоспар…" placeholderTextColor={palette.muted} style={[styles.input, { color: palette.ink }]} returnKeyType="search" autoFocus accessibilityLabel="Мазмұннан іздеу" />{query ? <TouchableOpacity onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel="Іздеуді тазарту"><X size={18} color={palette.muted} /></TouchableOpacity> : null}</View>
-    {!query.trim() ? <Card style={styles.tip}><Text style={styles.tipTitle}>Нені табу керек?</Text><Text style={styles.tipText}>Күнделік жазбасын, тапсырманы, сөзді немесе дәптердің атауын жазыңыз.</Text></Card> : <ScrollView contentContainerStyle={{ paddingBottom: 28 }} keyboardShouldPersistTaps="handled">{searching ? <Text style={styles.status}>Іздеп жатыр…</Text> : results.length ? <><Text style={styles.count}>{results.length} нәтиже</Text>{results.map((item, index) => { const Icon = icons[item.kind] ?? BookOpen; return <TouchableOpacity key={`${item.kind}-${item.id}-${index}`} onPress={() => openResult(item)}><Card style={styles.result}><View style={styles.resultIcon}><Icon size={17} color={palette.accent} /></View><View style={{ flex: 1 }}><Text style={styles.kind}>{labels[item.kind]}</Text><Text style={styles.resultTitle} numberOfLines={1}>{item.title}</Text><Text style={styles.resultSub} numberOfLines={2}>{item.subtitle}</Text></View><Text style={styles.arrow}>›</Text></Card></TouchableOpacity>; })}</> : <Card style={styles.tip}><Text style={styles.tipTitle}>Нәтиже табылмады</Text><Text style={styles.tipText}>Басқа сөзбен немесе қысқа тіркеспен көріңіз.</Text></Card>}</ScrollView>}
+  return <AppScreen title={t('search')} subtitle={msg('uiSearchYourLibrary')} scroll={false} contentStyle={{ paddingHorizontal: 16 }}>
+    <View style={[styles.inputRow, { backgroundColor: palette.paper, borderColor: palette.line }]}><SearchIcon size={19} color={palette.muted} /><TextInput value={query} onChangeText={setQuery} placeholder={msg('uiWordTopicPlan')} placeholderTextColor={palette.muted} style={[styles.input, { color: palette.ink }]} returnKeyType="search" autoFocus accessibilityLabel={msg('uiSearchContent')} />{query ? <TouchableOpacity onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel={msg('uiClearSearch')}><X size={18} color={palette.muted} /></TouchableOpacity> : null}</View>
+    {!query.trim() ? <Card style={styles.tip}><Text style={styles.tipTitle}>{msg('uiWhatAreYouLookingFor')}</Text><Text style={styles.tipText}>{msg('uiEnterAnEntryATaskAWord')}</Text></Card> : <ScrollView contentContainerStyle={{ paddingBottom: 28 }} keyboardShouldPersistTaps="handled">{searching ? <Text style={styles.status}>{t('searching')}</Text> : results.length ? <><Text style={styles.count}>{results.length} {" " + msg('uiResults')}</Text>{results.map((item, index) => { const Icon = icons[item.kind] ?? BookOpen; return <TouchableOpacity key={`${item.kind}-${item.id}-${index}`} onPress={() => openResult(item)}><Card style={styles.result}><View style={styles.resultIcon}><Icon size={17} color={palette.accent} /></View><View style={{ flex: 1 }}><Text style={styles.kind}>{labels[item.kind]}</Text><Text style={styles.resultTitle} numberOfLines={1}>{item.title}</Text><Text style={styles.resultSub} numberOfLines={2}>{item.subtitle}</Text></View><Text style={styles.arrow}>›</Text></Card></TouchableOpacity>; })}</> : <Card style={styles.tip}><Text style={styles.tipTitle}>{t('noResults')}</Text><Text style={styles.tipText}>{msg('uiTryAnotherWordOrAShortPhrase')}</Text></Card>}</ScrollView>}
   </AppScreen>;
 }
 

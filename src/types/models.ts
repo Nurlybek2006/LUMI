@@ -46,6 +46,7 @@ export interface NotebookPage {
   updatedAt: string;
 }
 export interface PlannerTask {
+  reminderId?: string | null;
   id: string;
   notebookId?: string;
   date: string;

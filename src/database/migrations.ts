@@ -128,7 +128,8 @@ export const migrations: { version: number; sql: string }[] = [
       AND NOT EXISTS(SELECT 1 FROM tasks WHERE notebook_id='diary')
       AND NOT EXISTS(SELECT 1 FROM vocabulary_entries WHERE notebook_id='diary')
       AND NOT EXISTS(SELECT 1 FROM vocabulary_notebook_languages WHERE notebook_id='diary');
-  ` }
+  ` },
+  { version: 7, sql: 'ALTER TABLE tasks ADD COLUMN reminder_id TEXT;' }
 ];
 
 const defaultNotebooks = [

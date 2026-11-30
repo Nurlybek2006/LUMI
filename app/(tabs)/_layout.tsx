@@ -1,3 +1,4 @@
+import { useTranslation } from '@/localization/useLanguage';
 import { Tabs } from 'expo-router';
 import { Pressable, View, type PressableProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -5,15 +6,16 @@ import { CalendarCheck, Languages, Library, MoreHorizontal, PencilLine } from 'l
 import { useAppAppearance } from '@/components/ui';
 
 export default function TabLayout() {
+  const t = useTranslation();
   const { palette } = useAppAppearance();
   const insets = useSafeAreaInsets();
   return <Tabs backBehavior="history" screenOptions={{ headerShown: false, tabBarActiveTintColor: palette.accent, tabBarInactiveTintColor: palette.muted, tabBarStyle: { height: 58 + insets.bottom, paddingTop: 5, paddingBottom: insets.bottom, backgroundColor: palette.navigation, borderTopColor: palette.line, elevation: 0 }, tabBarLabelStyle: { fontSize: 10, fontWeight: '700' }, tabBarButton: (props) => <TabsButton {...props} /> }}>
-    <Tabs.Screen name="index" options={{ title: 'Сөре', tabBarIcon: ({ color, size, focused }) => <TabIcon size={size} focused={focused}><Library color={color} size={size} /></TabIcon> }} />
-    <Tabs.Screen name="editor" options={{ title: 'Редактор', tabBarIcon: ({ color, size, focused }) => <TabIcon size={size} focused={focused}><PencilLine color={color} size={size} /></TabIcon> }} />
+    <Tabs.Screen name="index" options={{ title: t('shelf'), tabBarIcon: ({ color, size, focused }) => <TabIcon size={size} focused={focused}><Library color={color} size={size} /></TabIcon> }} />
+    <Tabs.Screen name="editor" options={{ title: t('editor'), tabBarIcon: ({ color, size, focused }) => <TabIcon size={size} focused={focused}><PencilLine color={color} size={size} /></TabIcon> }} />
     <Tabs.Screen name="journal" options={{ href: null }} />
-    <Tabs.Screen name="planner" options={{ title: 'Жоспар', tabBarIcon: ({ color, size, focused }) => <TabIcon size={size} focused={focused}><CalendarCheck color={color} size={size} /></TabIcon> }} />
-    <Tabs.Screen name="vocabulary" options={{ title: 'Сөздік', tabBarIcon: ({ color, size, focused }) => <TabIcon size={size} focused={focused}><Languages color={color} size={size} /></TabIcon> }} />
-    <Tabs.Screen name="more" options={{ title: 'Тағы', tabBarIcon: ({ color, size, focused }) => <TabIcon size={size} focused={focused}><MoreHorizontal color={color} size={size} /></TabIcon> }} />
+    <Tabs.Screen name="planner" options={{ title: t('planner'), tabBarIcon: ({ color, size, focused }) => <TabIcon size={size} focused={focused}><CalendarCheck color={color} size={size} /></TabIcon> }} />
+    <Tabs.Screen name="vocabulary" options={{ title: t('vocabulary'), tabBarIcon: ({ color, size, focused }) => <TabIcon size={size} focused={focused}><Languages color={color} size={size} /></TabIcon> }} />
+    <Tabs.Screen name="more" options={{ title: t('more'), tabBarIcon: ({ color, size, focused }) => <TabIcon size={size} focused={focused}><MoreHorizontal color={color} size={size} /></TabIcon> }} />
   </Tabs>;
 }
 

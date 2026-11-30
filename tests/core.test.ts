@@ -1,3 +1,6 @@
+import { reminderDate, parseTime, formatTime } from '../src/utils/taskTime.ts';
+import { planReminders } from '../src/utils/reminderPlan.ts';
+import { languages, translate, type Language } from '../src/localization/catalog.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addLocalDays, isThemeId, localDate, longestStreak, nextReview, safeArchivePath, validateBackupManifest, wordCount, writingStreak } from '../src/utils/core.ts';
@@ -56,4 +59,28 @@ test('visual pagination adapts to layout without changing saved entry content', 
   assert.ok(wide.length <= narrow.length);
   assert.equal(entry.blocks[0]?.text, original);
   assert.equal(narrow.at(-1)?.blocks[0]?.type, 'image');
+});
+test('planner time control retains optional time and uses local calendar dates', () => {
+  assert.deepEqual(parseTime('00:00'),{hour:0,minute:0});
+  assert.equal(formatTime(23,59),'23:59');
+  for (const invalid of [null,'','9:00','24:00','12:60']) assert.equal(parseTime(invalid),null);
+  assert.throws(() => formatTime(-1,30));
+  assert.equal(reminderDate('2025-02-30','09:04'),null);
+  assert.equal(reminderDate('2026-12-01','00:00')?.getHours(),0);
+});
+
+test('reminders reconcile changed, missing, disabled and deleted tasks without duplication', () => {
+  const task = {id:'x',reminder_id:'lumi-task-x',task_date:'2030-10-01',due_time:'09:00',title:'Test'};
+  const scheduled = {identifier:task.reminder_id, fireAt:reminderDate(task.task_date,task.due_time)!.getTime(), body:task.title};
+  assert.equal(planReminders([task],[],true,0).schedule.length,1);
+  assert.deepEqual(planReminders([task],[scheduled],true,0),{schedule:[],cancel:[]});
+  assert.equal(planReminders([{...task,due_time:'10:00'}],[scheduled],true,0).schedule.length,1);
+  for (const result of [planReminders([], [scheduled],true,0),planReminders([task],[scheduled],false,0),planReminders([task],[scheduled],true,scheduled.fireAt)]) assert.deepEqual(result.cancel,[task.reminder_id]);
+  assert.deepEqual(planReminders([], [{...scheduled,identifier:'daily'}],true,0).cancel,[]);
+});
+
+test('interface languages have translated navigation and an English fallback', () => {
+  for (const code of Object.keys(languages) as Language[]) assert.ok(translate(code,'settings'));
+  assert.equal(translate('fr','future'),translate('en','future'));
+  assert.notEqual(translate('ru','future'),translate('en','future'));
 });

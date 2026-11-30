@@ -1,3 +1,5 @@
+import { format, currentMessage as msg, useLanguage, useTranslation } from '@/localization/useLanguage';
+import { languages, type Language } from '@/localization/catalog';
 import { coverTextColor, type AppearanceMode, type Palette as AppPalette } from '@/services/appearance';
 import { useCallback, useState } from 'react';
 import { Text, View, Alert, ScrollView, StyleSheet, Switch, TouchableOpacity } from 'react-native';
@@ -7,21 +9,25 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import * as Notifications from 'expo-notifications';
 import { Directory, Paths } from 'expo-file-system';
 import { BellRing, BookOpen, Check, Fingerprint, Languages, LockKeyhole, Moon, Palette, ShieldCheck, Smartphone, Upload, Download } from 'lucide-react-native';
-import { AppScreen, Card, PrimaryButton, TextField, useAppAppearance, usePaletteStyles } from '@/components/ui';
+import { AppScreen, Card, PrimaryButton, useAppAppearance, usePaletteStyles } from '@/components/ui';
 import { readSetting, writeSetting } from '@/database/settings';
 import { themes, themeIds } from '@/themes/registry';
 import type { ThemeId } from '@/types/models';
-import { setPin, removePin, hasPin, setBiometricEnabled } from '@/services/security';
+import { PinPad, NewPin } from '@/components/PinPad';
+import { verifyPin, setPin, removePin, hasPin, setBiometricEnabled } from '@/services/security';
 import { DEFAULT_AUTO_LOCK_MINUTES } from '@/services/lockPolicy';
 import { useSession } from '@/store/session';
 import { exportBackup, importBackup } from '@/services/backup';
 import { scheduleDailyReminder } from '@/services/notifications';
 import type { ReactNode } from 'react';
-import { LumiConfirmDialog, LumiDialog } from '@/components/LumiModal';
+import { LumiDialog } from '@/components/LumiModal';
 
 export default function SettingsScreen() {
+  const t = useTranslation();
   const styles = usePaletteStyles(createStyles);
   const db = useSQLiteContext();
+  const { language, select } = useLanguage();
+  const [languageOpen, setLanguageOpen] = useState(false);
   const appearance = useAppAppearance();
   const { palette } = appearance;
   const [pageAnimation, setPageAnimation] = useState('smooth');
@@ -32,8 +38,7 @@ export default function SettingsScreen() {
   const [reducedMotion, setReducedMotion] = useState(false);
   const [reminder, setReminder] = useState(false);
   const [pinModal, setPinModal] = useState(false);
-  const [pin, setPinValue] = useState('');
-  const [pinAgain, setPinAgain] = useState('');
+  const [changeAuth, setChangeAuth] = useState(false);
   const [storageSize, setStorageSize] = useState(0);
   const [working, setWorking] = useState(false);
   const [removePinConfirm, setRemovePinConfirm] = useState(false);
@@ -47,11 +52,10 @@ export default function SettingsScreen() {
   }, [db]);
   useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
 
-  const savePin = async () => {
-    if (pin.length < 4 || pin !== pinAgain) { Alert.alert('PIN тексеріңіз', 'Төрт немесе одан көп санды екі рет бірдей енгізіңіз.'); return; }
+  const savePin = async (pin: string) => {
     setWorking(true);
-    try { await setPin(pin); setPinOn(true); setPinModal(false); setPinValue(''); setPinAgain(''); useSession.getState().lock(); }
-    catch (error) { Alert.alert('PIN орнатылмады', error instanceof Error ? error.message : 'Қайта көріңіз.'); }
+    try { await setPin(pin); setPinOn(true); setPinModal(false); useSession.getState().lock(); }
+    catch (error) { Alert.alert(msg('uiCouldNotSetPin'), error instanceof Error ? error.message : msg('uiTryAgain')); }
     finally { setWorking(false); }
   };
   const togglePin = (value: boolean) => {
@@ -59,10 +63,10 @@ export default function SettingsScreen() {
     else setRemovePinConfirm(true);
   };
   const toggleBiometric = async (value: boolean) => {
-    if (!pinOn) { Alert.alert('Алдымен PIN орнатыңыз', 'Биометрия PIN қорғанысымен бірге жұмыс істейді.'); return; }
+    if (!pinOn) { Alert.alert(msg('uiSetAPinFirst'), msg('uiBiometricsRequiresPinProtection')); return; }
     if (value) {
       const [hardware, enrolled] = await Promise.all([LocalAuthentication.hasHardwareAsync(), LocalAuthentication.isEnrolledAsync()]);
-      if (!hardware || !enrolled) { Alert.alert('Биометрия қолжетімсіз', 'Құрылғыда саусақ ізі немесе бет тану бапталуы керек.'); return; }
+      if (!hardware || !enrolled) { Alert.alert(msg('uiBiometricsUnavailable'), msg('uiSetUpFingerprintOrFaceRecognitionOn')); return; }
     }
     await setBiometricEnabled(value); setBiometrics(value);
   };
@@ -72,51 +76,58 @@ export default function SettingsScreen() {
       await writeSetting(db, 'local_reminder', 'false'); setReminder(false); return;
     }
     try { const id = await scheduleDailyReminder(); await writeSetting(db, 'reminder_id', id); await writeSetting(db, 'local_reminder', 'true'); setReminder(true); }
-    catch (error) { Alert.alert('Еске салу қосылмады', error instanceof Error ? error.message : 'Рұқсатты тексеріңіз.'); }
+    catch (error) { Alert.alert(msg('uiCouldNotEnableReminder'), error instanceof Error ? error.message : msg('uiCheckPermissions')); }
   };
   const backup = async () => {
     setWorking(true);
-    try { await exportBackup(db); Alert.alert('Сақтық көшірме дайын', 'LUMI архиві бөлісу терезесіне жіберілді. Файлды құрылғыдан тыс жерде сақтаңыз.'); }
-    catch (error) { Alert.alert('Көшірме жасалмады', error instanceof Error ? error.message : 'Қайталап көріңіз.'); }
+    try { await exportBackup(db); Alert.alert(msg('uiBackupReady'), msg('uiYourLumiArchiveIsReadyToShare')); }
+    catch (error) { Alert.alert(msg('uiBackupFailed'), error instanceof Error ? error.message : msg('uiPleaseTryAgain')); }
     finally { setWorking(false); }
   };
   const askImport = async () => {
     setWorking(true);
     try {
-      const result = await importBackup(db, (counts) => new Promise((resolve) => Alert.alert('Бар деректі ауыстыру керек пе?', `${counts.notebookCount} дәптер мен ${counts.entryCount} жазба қалпына келтіріледі. Қазіргі кітапхана толығымен ауысады.`, [{ text: 'Болдырмау', style: 'cancel', onPress: () => resolve(false) }, { text: 'Ауыстыру', style: 'destructive', onPress: () => resolve(true) }])));
+      const result = await importBackup(db, (counts) => new Promise((resolve) => Alert.alert(msg('uiReplaceExistingData'), format('restoreWarning', counts.notebookCount, counts.entryCount), [{ text: msg('cancel'), style: 'cancel', onPress: () => resolve(false) }, { text: msg('uiReplace'), style: 'destructive', onPress: () => resolve(true) }])));
       if (result.cancelled) return;
-      await refresh(); Alert.alert('Қалпына келтіру аяқталды', `${result.notebookCount} дәптер және ${result.entryCount} жазба қалпына келді.`);
-    } catch (error) { Alert.alert('Көшірме оқылмады', error instanceof Error ? error.message : 'Файл пішімі немесе бүтіндігі жарамсыз.'); }
+      await refresh(); Alert.alert(msg('uiRestoreComplete'), format('restoreResult', result.notebookCount, result.entryCount));
+    } catch (error) { Alert.alert(msg('uiCouldNotReadBackup'), error instanceof Error ? error.message : msg('uiInvalidFileFormatOrDamagedBackup')); }
     finally { setWorking(false); }
   };
 
-  return <AppScreen title="Баптаулар">
-    <Text style={[styles.section, { color: appearance.palette.ink }]}>Қауіпсіздік және құпиялылық</Text>
+  return <AppScreen title={t('settings')}>
+    <Text style={[styles.section, { color: appearance.palette.ink }]}>{t('security')}</Text>
     <Card style={styles.settingsCard}>
-      <SettingRow icon={<LockKeyhole size={18} color={palette.accent} />} title="PIN құлпы" subtitle={pinOn ? 'Қосылған • қолданба фоннан ашылғанда құлыпталады' : 'Қалауыңызша 4–8 сандық PIN орнату'}><Switch value={pinOn} onValueChange={togglePin} trackColor={{ true: palette.accent }} /></SettingRow>
-      <SettingRow icon={<Fingerprint size={18} color={palette.success} />} title="Биометриялық ашу" subtitle={pinOn ? 'Құрылғы қолдаса, саусақ ізі немесе бет тану' : 'Алдымен PIN құлпын қосыңыз'}><Switch value={biometrics} disabled={!pinOn} onValueChange={(value) => void toggleBiometric(value)} trackColor={{ true: palette.accent }} /></SettingRow>
-      <View style={[styles.settingLine, { borderBottomColor: appearance.palette.divider }]}><View style={styles.settingIcon}><Smartphone size={18} color={appearance.palette.icon} /></View><View style={{ flex: 1 }}><Text style={styles.settingTitle}>Автоматты құлыптау</Text><Text style={styles.settingSub}>Қолданба фоннан ашылғанда</Text><View style={styles.optionRow}>{([['0', 'Дереу'], ['1', '1 мин'], ['5', '5 мин'], ['15', '15 мин']] as const).map(([value, label]) => { const active = autoLock === value; return <TouchableOpacity key={value} onPress={() => { setAutoLock(value); void writeSetting(db, 'auto_lock_minutes', value); }} style={[styles.option, active ? styles.optionActive : null, { backgroundColor: active ? appearance.palette.selectedBackground : appearance.palette.accentSurface }]}><Text style={[styles.optionText, { color: active ? appearance.palette.selectedText : appearance.palette.secondaryText }]}>{label}</Text></TouchableOpacity>; })}</View></View></View>
-      <SettingRow icon={<Moon size={18} color={palette.accentForeground} />} title="Қимылды азайту" subtitle="Кітап беттері мен ауысуларда жұмсақ режим"><Switch value={reducedMotion} onValueChange={(value) => { setReducedMotion(value); void writeSetting(db, 'reduced_motion', String(value)); }} trackColor={{ true: palette.accent }} /></SettingRow>
+      <SettingRow icon={<LockKeyhole size={18} color={palette.accent} />} title={t('pinLock')} subtitle={pinOn ? msg('uiEnabledLocksWhenReturningFromBackground') : msg('uiSetAnOptionalFourDigitPin')}><Switch value={pinOn} onValueChange={togglePin} trackColor={{ true: palette.accent }} /></SettingRow>
+      {pinOn && <PrimaryButton secondary title={t('changePin')} onPress={() => setChangeAuth(true)} />}
+      <SettingRow icon={<Fingerprint size={18} color={palette.success} />} title={t('biometricUnlock')} subtitle={pinOn ? msg('uiUseFingerprintOrFaceRecognitionOnSupported') : msg('uiEnablePinLockFirst')}><Switch value={biometrics} disabled={!pinOn} onValueChange={(value) => void toggleBiometric(value)} trackColor={{ true: palette.accent }} /></SettingRow>
+      <View style={[styles.settingLine, { borderBottomColor: appearance.palette.divider }]}><View style={styles.settingIcon}><Smartphone size={18} color={appearance.palette.icon} /></View><View style={{ flex: 1 }}><Text style={styles.settingTitle}>{t('autoLock')}</Text><Text style={styles.settingSub}>{msg('uiWhenReturningFromTheBackground')}</Text><View style={styles.optionRow}>{([['0', msg('uiImmediately')], ['1', msg('ui1Min')], ['5', msg('ui5Min')], ['15', msg('ui15Min')]] as const).map(([value, label]) => { const active = autoLock === value; return <TouchableOpacity key={value} onPress={() => { setAutoLock(value); void writeSetting(db, 'auto_lock_minutes', value); }} style={[styles.option, active ? styles.optionActive : null, { backgroundColor: active ? appearance.palette.selectedBackground : appearance.palette.accentSurface }]}><Text style={[styles.optionText, { color: active ? appearance.palette.selectedText : appearance.palette.secondaryText }]}>{label}</Text></TouchableOpacity>; })}</View></View></View>
+      <SettingRow icon={<Moon size={18} color={palette.accentForeground} />} title={t('motion')} subtitle={msg('uiGentlerPageAndScreenTransitions')}><Switch value={reducedMotion} onValueChange={(value) => { setReducedMotion(value); void writeSetting(db, 'reduced_motion', String(value)); }} trackColor={{ true: palette.accent }} /></SettingRow>
     </Card>
-    <Card style={styles.privacyNote}><ShieldCheck size={17} color={palette.green} /><Text style={styles.privacyCopy}>PIN құрылғының қауіпсіз сақтауында тексеру кілті ретінде сақталады. PIN кіруді шектейді, бірақ SQLite дерекқорын шифрламайды. Сақтық көшірме де шифрланбаған файл болып шығады.</Text></Card>
+    <Card style={styles.privacyNote}><ShieldCheck size={17} color={palette.green} /><Text style={styles.privacyCopy}>{msg('uiThePinVerifierIsKeptInDevice')}</Text></Card>
 
-    <Text style={[styles.section, { color: appearance.palette.ink }]}>Көрініс</Text><Card style={styles.settingsCard}>
-      <Text style={[styles.settingTitle, { color: appearance.palette.ink }]}>Қолданба көрінісі</Text><Text style={[styles.settingSub, { color: appearance.palette.muted }]}>Дәптердің жеке тақырыбы бөлек сақталады</Text><View style={styles.optionRow}>{([['light', 'Жарық'], ['dark', 'Қараңғы'], ['system', 'Жүйемен']] as [AppearanceMode, string][]).map(([value, label]) => { const active = value === appearance.mode; return <TouchableOpacity key={value} onPress={() => appearance.setMode(value)} style={[styles.option, active ? styles.optionActive : null, { backgroundColor: active ? appearance.palette.selectedBackground : appearance.palette.accentSurface }]}><Text style={[styles.optionText, { color: active ? appearance.palette.selectedText : appearance.palette.secondaryText }]}>{label}</Text></TouchableOpacity>; })}</View>
-      <View style={[styles.settingLine, { borderBottomColor: appearance.palette.divider }]}><View style={styles.settingIcon}><BookOpen size={18} color={appearance.palette.icon} /></View><View style={{ flex: 1 }}><Text style={styles.settingTitle}>Кітап анимациясы</Text><Text style={styles.settingSub}>Бет ауыстыру тәсілін таңдаңыз</Text><View style={styles.optionRow}>{([['realistic', 'Бетті бүктеу'], ['smooth', 'Жұмсақ бұру'], ['slide', 'Сырғыту'], ['none', 'Өшіру']] as const).map(([value, label]) => { const active = pageAnimation === value; return <TouchableOpacity key={value} onPress={() => { setPageAnimation(value); void writeSetting(db, 'page_animation', value); }} style={[styles.option, active ? styles.optionActive : null, { backgroundColor: active ? appearance.palette.selectedBackground : appearance.palette.accentSurface }]}><Text style={[styles.optionText, { color: active ? appearance.palette.selectedText : appearance.palette.secondaryText }]}>{label}</Text></TouchableOpacity>; })}</View><Text style={styles.settingSub}>Бүктеу кезінде бет мазмұны бір рет суретке түсіріліп, құрылғыда өңделеді.</Text></View></View>
-      <View style={styles.settingLine}><View style={styles.settingIcon}><Palette size={18} color={palette.accent} /></View><View style={{ flex: 1 }}><Text style={styles.settingTitle}>Жаңа дәптер тақырыбы</Text><Text style={styles.settingSub}>Әр дәптерге кейін жеке тақырып таңдауға болады</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.themeList}>{themeIds.map((id) => <TouchableOpacity key={id} onPress={() => { setDefaultTheme(id); void writeSetting(db, 'default_theme', id); }} style={[styles.themeChoice, { backgroundColor: themes[id].cover, borderColor: defaultTheme === id ? themes[id].accent : 'transparent' }]}><Text style={[styles.themeChoiceName, { color: coverTextColor(themes[id].cover) }]}>{themes[id].name}</Text>{defaultTheme === id ? <Check size={14} color={coverTextColor(themes[id].cover)} /> : null}</TouchableOpacity>)}</ScrollView></View></View>
-      <View style={styles.settingLine}><View style={styles.settingIcon}><Moon size={18} color={palette.accentForeground} /></View><View style={{ flex: 1 }}><Text style={styles.settingTitle}>Оқу бетінің көрінісі</Text><Text style={styles.settingSub}>Әр дәптерге бөлек ашық немесе түнгі тақырып таңдаңыз</Text></View></View>
-      <View style={styles.settingLine}><View style={styles.settingIcon}><Languages size={18} color={palette.accentForeground} /></View><View style={{ flex: 1 }}><Text style={styles.settingTitle}>Қолданба тілі</Text><Text style={styles.settingSub}>Қазақша интерфейс • орысша және ағылшынша аударма ресурстары әзірленген</Text></View></View>
+    <Text style={[styles.section, { color: appearance.palette.ink }]}>{t('appearance')}</Text><Card style={styles.settingsCard}>
+      <Text style={[styles.settingTitle, { color: appearance.palette.ink }]}>{t('appAppearance')}</Text><Text style={[styles.settingSub, { color: appearance.palette.muted }]}>{msg('uiEachNotebookKeepsItsOwnTheme')}</Text><View style={styles.optionRow}>{([['light', msg('light')], ['dark', msg('dark')], ['system', msg('system')]] as [AppearanceMode, string][]).map(([value, label]) => { const active = value === appearance.mode; return <TouchableOpacity key={value} onPress={() => appearance.setMode(value)} style={[styles.option, active ? styles.optionActive : null, { backgroundColor: active ? appearance.palette.selectedBackground : appearance.palette.accentSurface }]}><Text style={[styles.optionText, { color: active ? appearance.palette.selectedText : appearance.palette.secondaryText }]}>{label}</Text></TouchableOpacity>; })}</View>
+      <View style={[styles.settingLine, { borderBottomColor: appearance.palette.divider }]}><View style={styles.settingIcon}><BookOpen size={18} color={appearance.palette.icon} /></View><View style={{ flex: 1 }}><Text style={styles.settingTitle}>{t('animation')}</Text><Text style={styles.settingSub}>{msg('uiChooseAPageTransition')}</Text><View style={styles.optionRow}>{([['realistic', msg('uiPageCurl')], ['smooth', msg('uiSmoothTurn')], ['slide', msg('uiSlide')], ['none', msg('uiOff')]] as const).map(([value, label]) => { const active = pageAnimation === value; return <TouchableOpacity key={value} onPress={() => { setPageAnimation(value); void writeSetting(db, 'page_animation', value); }} style={[styles.option, active ? styles.optionActive : null, { backgroundColor: active ? appearance.palette.selectedBackground : appearance.palette.accentSurface }]}><Text style={[styles.optionText, { color: active ? appearance.palette.selectedText : appearance.palette.secondaryText }]}>{label}</Text></TouchableOpacity>; })}</View><Text style={styles.settingSub}>{msg('uiPageCurlTakesASnapshotOfThe')}</Text></View></View>
+      <View style={styles.settingLine}><View style={styles.settingIcon}><Palette size={18} color={palette.accent} /></View><View style={{ flex: 1 }}><Text style={styles.settingTitle}>{msg('uiNewNotebookTheme')}</Text><Text style={styles.settingSub}>{msg('uiYouCanChooseAThemeForEach')}</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.themeList}>{themeIds.map((id) => <TouchableOpacity key={id} onPress={() => { setDefaultTheme(id); void writeSetting(db, 'default_theme', id); }} style={[styles.themeChoice, { backgroundColor: themes[id].cover, borderColor: defaultTheme === id ? themes[id].accent : 'transparent' }]}><Text style={[styles.themeChoiceName, { color: coverTextColor(themes[id].cover) }]}>{themes[id].name}</Text>{defaultTheme === id ? <Check size={14} color={coverTextColor(themes[id].cover)} /> : null}</TouchableOpacity>)}</ScrollView></View></View>
+      <View style={styles.settingLine}><View style={styles.settingIcon}><Moon size={18} color={palette.accentForeground} /></View><View style={{ flex: 1 }}><Text style={styles.settingTitle}>{msg('uiReaderAppearance')}</Text><Text style={styles.settingSub}>{msg('uiChooseALightOrDarkThemeFor')}</Text></View></View>
+      <View style={styles.settingLine}><View style={styles.settingIcon}><Languages size={18} color={palette.accentForeground} /></View><View style={{ flex: 1 }}><Text style={styles.settingTitle}>{t('language')}</Text><TouchableOpacity accessibilityRole="button" onPress={() => setLanguageOpen(true)} style={{minHeight:48,justifyContent:'center'}}><Text style={styles.settingSub}>{languages[language]} ▾</Text></TouchableOpacity><LumiDialog visible={languageOpen} title={t('language')} onClose={() => setLanguageOpen(false)}><ScrollView keyboardShouldPersistTaps="handled">{(Object.entries(languages) as [Language,string][]).map(([code,name]) => <TouchableOpacity key={code} accessibilityRole="radio" accessibilityState={{checked:language===code}} onPress={async () => { await writeSetting(db,'ui_language',code); select(code); setLanguageOpen(false); }} style={{minHeight:48,justifyContent:'center'}}><Text style={{color:palette.ink}}>{name}{code===language?' ✓':''}</Text></TouchableOpacity>)}</ScrollView></LumiDialog></View></View>
     </Card>
 
-    <Text style={styles.section}>Еске салулар</Text><Card style={styles.settingsCard}><SettingRow icon={<BellRing size={18} color={palette.accentForeground} />} title="Күнделікті еске салу" subtitle="Күн сайын 20:30 • тек осы құрылғыда"><Switch value={reminder} onValueChange={(value) => void toggleReminder(value)} trackColor={{ true: palette.accent }} /></SettingRow></Card>
+    <Text style={styles.section}>{t('reminders')}</Text><Card style={styles.settingsCard}><SettingRow icon={<BellRing size={18} color={palette.accentForeground} />} title={t('daily')} subtitle={msg('uiDailyAt2030OnThisDevice')}><Switch value={reminder} onValueChange={(value) => void toggleReminder(value)} trackColor={{ true: palette.accent }} /></SettingRow></Card>
 
-    <Text style={styles.section}>Сақтық көшірме</Text><Card style={styles.settingsCard}><Text style={styles.backupInfo}>Дәптерлер, жазбалар, жоспарлар, сөздер және қосылған суреттер бір .lumibackup архивіне жиналады.</Text><PrimaryButton title={working ? 'Дайындалып жатыр…' : 'Сақтық көшірмені экспорттау'} icon={<Download size={17} color={palette.selectedText} />} onPress={() => void backup()} disabled={working} /><PrimaryButton title="Архивтен қалпына келтіру" icon={<Upload size={17} color={palette.ink} />} secondary onPress={() => void askImport()} disabled={working} style={{ marginTop: 9 }} /><Text style={styles.backupWarn}>Қалпына келтіру қазіргі кітапхананы ауыстырады. Архив файлын басқа құрылғыда да ашуға болады.</Text></Card>
+    <Text style={styles.section}>{t('backup')}</Text><Card style={styles.settingsCard}><Text style={styles.backupInfo}>{msg('uiNotebooksEntriesPlansWordsAndImagesAre')}</Text><PrimaryButton title={working ? msg('uiPreparing') : msg('uiExportBackup')} icon={<Download size={17} color={palette.selectedText} />} onPress={() => void backup()} disabled={working} /><PrimaryButton title={msg('uiRestoreFromArchive')} icon={<Upload size={17} color={palette.ink} />} secondary onPress={() => void askImport()} disabled={working} style={{ marginTop: 9 }} /><Text style={styles.backupWarn}>{msg('uiRestoringReplacesTheCurrentLibraryYouCan')}</Text></Card>
 
-    <Text style={styles.section}>Құрылғыдағы сақтау орны</Text><Card style={styles.storage}><View style={styles.storageIcon}><BookOpen size={18} color={palette.accent} /></View><View style={{ flex: 1 }}><Text style={styles.settingTitle}>LUMI медиа файлдары</Text><Text style={styles.settingSub}>{storageSize > 0 ? `${(storageSize / (1024 * 1024)).toFixed(1)} МБ` : 'Сурет файлдары әлі жоқ'}</Text></View><TouchableOpacity onPress={() => void refresh()}><Text style={styles.refresh}>Жаңарту</Text></TouchableOpacity></Card>
-    <Text style={styles.about}>LUMI 1.0.0 • офлайн күнделік пен жеке кітапхана</Text>
+    <Text style={styles.section}>{msg('uiDeviceStorage')}</Text><Card style={styles.storage}><View style={styles.storageIcon}><BookOpen size={18} color={palette.accent} /></View><View style={{ flex: 1 }}><Text style={styles.settingTitle}>{msg('uiLumiMediaFiles')}</Text><Text style={styles.settingSub}>{storageSize > 0 ? format('megabytes', (storageSize / (1024 * 1024)).toFixed(1)) : msg('uiNoImagesYet')}</Text></View><TouchableOpacity onPress={() => void refresh()}><Text style={styles.refresh}>{msg('uiRefresh')}</Text></TouchableOpacity></Card>
+    <Text style={styles.about}>{msg('uiLumi100OfflineJournalAnd')}</Text>
 
-    <LumiDialog visible={pinModal} title="Жеке PIN орнату" onClose={() => setPinModal(false)}><Text style={styles.pinHint}>4–8 сан енгізіңіз. PIN жоғалса, оны қалпына келтіру мүмкін емес.</Text><TextField label="PIN" value={pin} onChangeText={(value) => setPinValue(value.replace(/\D/gu, '').slice(0, 8))} secureTextEntry keyboardType="number-pad" /><TextField label="PIN қайталау" value={pinAgain} onChangeText={(value) => setPinAgain(value.replace(/\D/gu, '').slice(0, 8))} secureTextEntry keyboardType="number-pad" /><PrimaryButton title={working ? 'Сақталуда…' : 'PIN орнату'} onPress={() => void savePin()} disabled={working} style={{ marginTop: 16 }} /></LumiDialog>
-    <LumiConfirmDialog visible={removePinConfirm} title="PIN құлпын алып тастау керек пе?" message="Бұл құрылғыдағы қолданбаға PIN-сіз кіруге мүмкіндік береді." confirmLabel="PIN-ді алып тастау" onClose={() => setRemovePinConfirm(false)} onConfirm={() => { setRemovePinConfirm(false); void removePin().then(() => { setPinOn(false); setBiometrics(false); }); }} />
+    {pinModal && <LumiDialog visible title={msg('uiSetAPersonalPin')} onClose={() => setPinModal(false)}><NewPin onSave={savePin} /></LumiDialog>}
+    {(removePinConfirm || changeAuth) && <LumiDialog visible title={t('currentPin')} onClose={() => {setRemovePinConfirm(false);setChangeAuth(false);}}><PinPad legacy onSubmit={async value => {
+      const result = await verifyPin(value);
+      if (!result.valid) { Alert.alert(msg('uiIncorrectPin'), result.waitSeconds ? String(result.waitSeconds)+" " + msg('uiSecondsRemaining') : msg('uiPleaseTryAgain')); return; }
+      if (changeAuth) { setChangeAuth(false); setPinModal(true); }
+      else { await removePin(); setRemovePinConfirm(false); setPinOn(false); setBiometrics(false); }
+    }} /></LumiDialog>}
+
   </AppScreen>;
 }
 

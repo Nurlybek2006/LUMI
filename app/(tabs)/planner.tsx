@@ -1,5 +1,9 @@
+import { format, currentMessage as msg, useLanguage, useTranslation } from '@/localization/useLanguage';
 import { useCallback, useRef, useState } from 'react';
-import { StyleSheet, TouchableOpacity } from 'react-native';
+import { TimeControl } from '@/components/TimeControl';
+import { reminderDate } from '@/utils/taskTime';
+import { requestTaskPermission, syncTaskReminders } from '@/services/notifications';
+import { Linking, Switch, StyleSheet, TouchableOpacity } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, Circle, Clock3, CopyPlus, ListTodo, Plus, Star } from 'lucide-react-native';
@@ -20,6 +24,8 @@ export default function PlannerScreen() {
 }
 
 function PlannerForDate({ initialDate, notebookId, openAddOnMount, requestedTask }: { initialDate: string; notebookId: string | undefined; openAddOnMount: boolean; requestedTask?: string }) {
+  const t = useTranslation();
+  const locale = useLanguage(s => s.language);
   const { palette } = useAppAppearance();
   const styles = usePaletteStyles(createStyles);
   const db = useSQLiteContext();
@@ -30,6 +36,8 @@ function PlannerForDate({ initialDate, notebookId, openAddOnMount, requestedTask
   const [editing, setEditing] = useState<PlannerTask | null>(null);
   const [title, setTitle] = useState('');
   const [time, setTime] = useState('');
+  const [remind, setRemind] = useState(false);
+  const [denied, setDenied] = useState(false);
   const [priority, setPriority] = useState(0);
   const [saving, setSaving] = useState(false);
   const savePending = useRef(false);
@@ -41,10 +49,10 @@ function PlannerForDate({ initialDate, notebookId, openAddOnMount, requestedTask
   const [carryConfirm, setCarryConfirm] = useState(false);
   const done = tasks.filter((task) => task.completed).length;
   const ratio = tasks.length ? done / tasks.length : 0;
-  const dateTitle = date === localDate() ? 'Бүгін' : date === addLocalDays(localDate(), 1) ? 'Ертең' : new Intl.DateTimeFormat('kk-KZ', { day: 'numeric', month: 'long', weekday: 'long' }).format(new Date(`${date}T12:00:00`));
+  const dateTitle = date === localDate() ? t('today') : date === addLocalDays(localDate(), 1) ? t('tomorrow') : new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', weekday: 'long' }).format(new Date(`${date}T12:00:00`));
 
   const openEdit = useCallback((task: PlannerTask) => {
-    setMessage(''); setEditing(task); setTitle(task.title); setTime(task.dueTime ?? ''); setPriority(task.priority); setModal(true);
+    setMessage(''); setEditing(task); setRemind(Boolean(task.reminderId)); setDenied(false); setTitle(task.title); setTime(task.dueTime ?? ''); setPriority(task.priority); setModal(true);
   }, []);
   const refresh = useCallback(async () => {
     const ticket = ++request.current;
@@ -56,10 +64,10 @@ function PlannerForDate({ initialDate, notebookId, openAddOnMount, requestedTask
         const task = rows.find((row) => row.id === editOnLoad.current);
         editOnLoad.current = undefined;
         if (task) openEdit(task);
-        else setMessage('Тапсырма осы күннен табылмады.');
+        else setMessage(msg('uiTaskNotFoundOnThisDate'));
       }
     } catch {
-      if (ticket === request.current) setMessage('Жоспарды жүктеу мүмкін болмады.');
+      if (ticket === request.current) setMessage(msg('uiCouldNotLoadPlanner'));
     }
   }, [db, date, notebookId, openEdit]);
   useFocusEffect(useCallback(() => {
@@ -68,29 +76,31 @@ function PlannerForDate({ initialDate, notebookId, openAddOnMount, requestedTask
     return () => { ++request.current; };
   }, [refresh]));
   const stepDate = (days: number) => setDate((value) => addLocalDays(value, days));
-  const openAdd = () => { setMessage(''); setEditing(null); setTitle(''); setTime(''); setPriority(0); setModal(true); };
+  const openAdd = () => { setMessage(''); setEditing(null); setRemind(false); setDenied(false); setTitle(''); setTime(''); setPriority(0); setModal(true); };
   const closeForm = () => {
     if (savePending.current) return;
-    if (title !== (editing?.title ?? '') || time !== (editing?.dueTime ?? '') || priority !== (editing?.priority ?? 0)) setDiscard(true);
+    if (remind !== Boolean(editing?.reminderId) || title !== (editing?.title ?? '') || time !== (editing?.dueTime ?? '') || priority !== (editing?.priority ?? 0)) setDiscard(true);
     else { setModal(false); setMessage(''); }
   };
   const save = async () => {
     if (!title.trim() || savePending.current) return;
-    if (time && !/^([01]\d|2[0-3]):[0-5]\d$/u.test(time)) { setMessage('Уақытты сағат:минут үлгісінде енгізіңіз, мысалы 09:30.'); return; }
+    if (time && !/^([01]\d|2[0-3]):[0-5]\d$/u.test(time)) { setMessage(msg('uiUseATimeInHhMmFormat')); return; }
+    if (remind && (reminderDate(date,time)?.getTime() ?? 0) <= Date.now()) { setMessage(t('future')); return; }
     savePending.current = true;
     setMessage('');
     setSaving(true);
     try {
-      if (editing) await updateTask(db, editing.id, { title: title.trim(), priority, dueTime: time || null });
-      else await addTask(db, date, title.trim(), priority, time || null, notebookId);
+      if (editing) await updateTask(db, editing.id, { title: title.trim(), priority, remind, dueTime: time || null });
+      else await addTask(db, date, title.trim(), priority, time || null, notebookId, remind);
       setModal(false); await refresh();
-    } catch { setMessage('Жоспар сақталмады. Қайта көріңіз.'); }
+      try { await syncTaskReminders(db); if (remind) setMessage(t('scheduled')); } catch { setMessage(msg('uiTaskSavedCouldNotScheduleReminder')); }
+    } catch { setMessage(msg('uiCouldNotSavePlanTryAgain')); }
     finally { savePending.current = false; setSaving(false); }
   };
   const applyChange = async (change: () => Promise<unknown>) => {
     setMessage('');
-    try { await change(); await refresh(); }
-    catch { setMessage('Өзгерісті сақтау мүмкін болмады. Қайта көріңіз.'); }
+    try { await change(); await refresh(); await syncTaskReminders(db); }
+    catch { setMessage(msg('uiCouldNotSaveChangesTryAgain')); }
   };
   const carryForward = () => {
     const unfinished = tasks.filter((task) => !task.completed);
@@ -98,27 +108,27 @@ function PlannerForDate({ initialDate, notebookId, openAddOnMount, requestedTask
     setCarryConfirm(true);
   };
 
-  return <AppScreen title="Күн жоспары" subtitle={`${tasks.length} тапсырма · ${done} орындалды`} right={<TouchableOpacity onPress={() => router.push('/tasks')} style={[styles.headerButton, { backgroundColor: palette.iconContainer }]} accessibilityRole="button" accessibilityLabel="Барлық тапсырманы ашу"><ListTodo size={18} color={palette.icon} /></TouchableOpacity>}>
+  return <AppScreen title={t('dayPlan')} subtitle={format('taskProgress', tasks.length, done)} right={<TouchableOpacity onPress={() => router.push('/tasks')} style={[styles.headerButton, { backgroundColor: palette.iconContainer }]} accessibilityRole="button" accessibilityLabel={msg('uiOpenAllTasks')}><ListTodo size={18} color={palette.icon} /></TouchableOpacity>}>
     {!modal && message ? <Text accessibilityRole="alert" style={{ color: palette.danger }}>{message}</Text> : null}
-    <View style={styles.daySwitch}><TouchableOpacity accessibilityLabel="Алдыңғы күн" onPress={() => stepDate(-1)} style={[styles.dayArrow, { backgroundColor: palette.iconContainer }]}><ArrowLeft size={18} color={palette.icon} /></TouchableOpacity><View style={styles.dayTitleWrap}><Text style={styles.dayTitle}>{dateTitle}</Text><Text style={styles.dayDate}>{new Intl.DateTimeFormat('kk-KZ', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${date}T12:00:00`))}</Text></View><TouchableOpacity onPress={() => stepDate(1)} style={[styles.dayArrow, { backgroundColor: palette.iconContainer }]} accessibilityLabel="Келесі күн"><ArrowRight size={18} color={palette.icon} /></TouchableOpacity></View>
-    <View style={[styles.quickDays, { backgroundColor: palette.accentSurface }]}><TouchableOpacity onPress={() => setDate(localDate())} style={[styles.quickDay, date === localDate() ? [styles.quickDayActive, { backgroundColor: palette.paper }] : null]}><Text style={[styles.quickText, { color: palette.secondaryText }, date === localDate() ? styles.quickTextActive : null]}>{'Бүгін'}</Text></TouchableOpacity><TouchableOpacity onPress={() => setDate(addLocalDays(localDate(), 1))} style={[styles.quickDay, date === addLocalDays(localDate(), 1) ? [styles.quickDayActive, { backgroundColor: palette.paper }] : null]}><Text style={[styles.quickText, { color: palette.secondaryText }, date === addLocalDays(localDate(), 1) ? styles.quickTextActive : null]}>Ертең</Text></TouchableOpacity><TouchableOpacity onPress={() => router.push({ pathname: '/calendar', params: { date } })} style={styles.quickDay}><Text style={[styles.quickText, { color: palette.secondaryText }]}>Күнтізбе</Text></TouchableOpacity></View>
-    <Card style={styles.progressCard} color={palette.accentSurface}><View style={styles.progressHeader}><View><Text style={styles.progressTitle}>Орындалу барысы</Text><Text style={styles.progressSub}>{done} / {tasks.length} тапсырма орындалды</Text></View><View style={[styles.progressCircle, { backgroundColor: palette.paper }]}><Text style={styles.progressPercent}>{Math.round(ratio * 100)}%</Text></View></View><View style={[styles.progressTrack, { backgroundColor: palette.line }]}><View style={[styles.progressFill, { width: `${Math.round(ratio * 100)}%`, backgroundColor: palette.accent }]} /></View></Card>
-    <View style={styles.tasksHeader}><Text style={styles.sectionTitle}>Істер тізімі</Text><Text style={styles.count}>{tasks.length} тапсырма</Text></View>
+    <View style={styles.daySwitch}><TouchableOpacity accessibilityLabel={msg('uiPreviousDay')} onPress={() => stepDate(-1)} style={[styles.dayArrow, { backgroundColor: palette.iconContainer }]}><ArrowLeft size={18} color={palette.icon} /></TouchableOpacity><View style={styles.dayTitleWrap}><Text style={styles.dayTitle}>{dateTitle}</Text><Text style={styles.dayDate}>{new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${date}T12:00:00`))}</Text></View><TouchableOpacity onPress={() => stepDate(1)} style={[styles.dayArrow, { backgroundColor: palette.iconContainer }]} accessibilityLabel={msg('uiNextDay')}><ArrowRight size={18} color={palette.icon} /></TouchableOpacity></View>
+    <View style={[styles.quickDays, { backgroundColor: palette.accentSurface }]}><TouchableOpacity onPress={() => setDate(localDate())} style={[styles.quickDay, date === localDate() ? [styles.quickDayActive, { backgroundColor: palette.paper }] : null]}><Text style={[styles.quickText, { color: palette.secondaryText }, date === localDate() ? styles.quickTextActive : null]}>{t('today')}</Text></TouchableOpacity><TouchableOpacity onPress={() => setDate(addLocalDays(localDate(), 1))} style={[styles.quickDay, date === addLocalDays(localDate(), 1) ? [styles.quickDayActive, { backgroundColor: palette.paper }] : null]}><Text style={[styles.quickText, { color: palette.secondaryText }, date === addLocalDays(localDate(), 1) ? styles.quickTextActive : null]}>{t('tomorrow')}</Text></TouchableOpacity><TouchableOpacity onPress={() => router.push({ pathname: '/calendar', params: { date } })} style={styles.quickDay}><Text style={[styles.quickText, { color: palette.secondaryText }]}>{t('calendar')}</Text></TouchableOpacity></View>
+    <Card style={styles.progressCard} color={palette.accentSurface}><View style={styles.progressHeader}><View><Text style={styles.progressTitle}>{t('progress')}</Text><Text style={styles.progressSub}>{done} / {tasks.length} {" " + msg('uiTasksCompleted')}</Text></View><View style={[styles.progressCircle, { backgroundColor: palette.paper }]}><Text style={styles.progressPercent}>{Math.round(ratio * 100)}%</Text></View></View><View style={[styles.progressTrack, { backgroundColor: palette.line }]}><View style={[styles.progressFill, { width: `${Math.round(ratio * 100)}%`, backgroundColor: palette.accent }]} /></View></Card>
+    <View style={styles.tasksHeader}><Text style={styles.sectionTitle}>{t('taskList')}</Text><Text style={styles.count}>{tasks.length} {" " + msg('uiTasks')}</Text></View>
     {tasks.length ? tasks.map((task, index) => <Card key={task.id} style={[styles.taskCard, task.completed ? styles.doneCard : null]}>
-      <TouchableOpacity onPress={() => void applyChange(() => updateTask(db, task.id, { completed: !task.completed }))} style={styles.checkButton} accessibilityRole="checkbox" accessibilityState={{ checked: task.completed }} accessibilityLabel={task.completed ? 'Орындалған тапсырма' : 'Тапсырманы орындау'}>{task.completed ? <CheckCircle2 size={23} color={palette.green} /> : <Circle size={23} color={palette.icon} />}</TouchableOpacity>
-      <TouchableOpacity style={{ flex: 1, minHeight: 48, justifyContent: 'center' }} onPress={() => openEdit(task)} onLongPress={() => setDeleteTaskTarget(task)} accessibilityRole="button" accessibilityLabel={`${task.title}, өңдеу. Ұзақ басып өшіру`}>
-        <Text style={[styles.taskTitle, task.completed ? styles.taskTitleDone : null]}>{task.title}</Text><View style={styles.taskMeta}>{task.dueTime ? <View style={styles.timeRow}><Clock3 size={12} color={palette.muted} /><Text style={styles.timeText}>{task.dueTime}</Text></View> : null}{task.priority ? <View style={styles.priorityRow}><Star size={12} color={palette.accent} fill={palette.accent} /><Text style={styles.priorityText}>Маңызды</Text></View> : null}</View>
+      <TouchableOpacity onPress={() => void applyChange(() => updateTask(db, task.id, { completed: !task.completed }))} style={styles.checkButton} accessibilityRole="checkbox" accessibilityState={{ checked: task.completed }} accessibilityLabel={task.completed ? msg('uiCompletedTask') : msg('uiCompleteTask')}>{task.completed ? <CheckCircle2 size={23} color={palette.green} /> : <Circle size={23} color={palette.icon} />}</TouchableOpacity>
+      <TouchableOpacity style={{ flex: 1, minHeight: 48, justifyContent: 'center' }} onPress={() => openEdit(task)} onLongPress={() => setDeleteTaskTarget(task)} accessibilityRole="button" accessibilityLabel={format('editTaskHint', task.title)}>
+        <Text style={[styles.taskTitle, task.completed ? styles.taskTitleDone : null]}>{task.title}</Text><View style={styles.taskMeta}>{task.dueTime ? <View style={styles.timeRow}><Clock3 size={12} color={palette.muted} /><Text style={styles.timeText}>{task.dueTime}</Text></View> : null}{task.priority ? <View style={styles.priorityRow}><Star size={12} color={palette.accent} fill={palette.accent} /><Text style={styles.priorityText}>{t('important')}</Text></View> : null}</View>
       </TouchableOpacity>
-      <View style={styles.orderButtons}><TouchableOpacity onPress={() => void applyChange(() => reorderTask(db, date, task.id, -1))} disabled={index === 0} style={styles.orderAction} accessibilityLabel="Жоғары жылжыту"><ArrowLeft size={15} color={index === 0 ? palette.disabledText : palette.muted} style={{ transform: [{ rotate: '90deg' }] }} /></TouchableOpacity><TouchableOpacity onPress={() => void applyChange(() => reorderTask(db, date, task.id, 1))} disabled={index === tasks.length - 1} style={styles.orderAction} accessibilityLabel="Төмен жылжыту"><ArrowRight size={15} color={index === tasks.length - 1 ? palette.disabledText : palette.muted} style={{ transform: [{ rotate: '90deg' }] }} /></TouchableOpacity></View>
-    </Card>) : <Card style={styles.emptyCard}><View style={styles.emptyIcon}><Check size={24} color={palette.green} /></View><Text style={styles.emptyTitle}>Бұл күнге тапсырма жоқ</Text></Card>}
-    <PrimaryButton title="Тапсырма қосу" icon={<Plus size={18} color={palette.selectedText} />} onPress={openAdd} style={{ marginTop: 14 }} />
-    {tasks.some((task) => !task.completed) ? <TouchableOpacity style={styles.carry} onPress={carryForward}><CopyPlus size={16} color={palette.accent} /><Text style={styles.carryText}>Орындалмағанды ертеңге көшіру</Text></TouchableOpacity> : null}
-    <TouchableOpacity onPress={() => router.push('/statistics')} style={styles.history}><Text style={styles.historyText}>Тапсырмалар тарихы мен статистика</Text><ArrowRight size={15} color={palette.accent} /></TouchableOpacity>
+      <View style={styles.orderButtons}><TouchableOpacity onPress={() => void applyChange(() => reorderTask(db, date, task.id, -1))} disabled={index === 0} style={styles.orderAction} accessibilityLabel={msg('uiMoveUp')}><ArrowLeft size={15} color={index === 0 ? palette.disabledText : palette.muted} style={{ transform: [{ rotate: '90deg' }] }} /></TouchableOpacity><TouchableOpacity onPress={() => void applyChange(() => reorderTask(db, date, task.id, 1))} disabled={index === tasks.length - 1} style={styles.orderAction} accessibilityLabel={msg('uiMoveDown')}><ArrowRight size={15} color={index === tasks.length - 1 ? palette.disabledText : palette.muted} style={{ transform: [{ rotate: '90deg' }] }} /></TouchableOpacity></View>
+    </Card>) : <Card style={styles.emptyCard}><View style={styles.emptyIcon}><Check size={24} color={palette.green} /></View><Text style={styles.emptyTitle}>{t('noTasks')}</Text></Card>}
+    <PrimaryButton title={t('addTask')} icon={<Plus size={18} color={palette.selectedText} />} onPress={openAdd} style={{ marginTop: 14 }} />
+    {tasks.some((task) => !task.completed) ? <TouchableOpacity style={styles.carry} onPress={carryForward}><CopyPlus size={16} color={palette.accent} /><Text style={styles.carryText}>{t('carry')}</Text></TouchableOpacity> : null}
+    <TouchableOpacity onPress={() => router.push('/statistics')} style={styles.history}><Text style={styles.historyText}>{t('history')}</Text><ArrowRight size={15} color={palette.accent} /></TouchableOpacity>
 
-    <LumiDialog visible={modal && !discard} title={editing ? 'Тапсырманы өзгерту' : 'Жаңа тапсырма'} dismissible={!saving} onClose={closeForm}>{message ? <Text accessibilityRole="alert" style={{ color: palette.danger }}>{message}</Text> : null}<TextField label="Іс атауы" value={title} onChangeText={setTitle} placeholder="Мысалы, 20 минут кітап оқу" autoFocus onSubmitEditing={() => void save()} /><TextField label="Уақыты (қалауыңызша)" value={time} onChangeText={setTime} placeholder="09:30" keyboardType="numbers-and-punctuation" maxLength={5} /><TouchableOpacity onPress={() => setPriority((v) => v ? 0 : 1)} style={styles.priorityToggle}><Star size={16} color={priority ? palette.accent : palette.muted} fill={priority ? palette.accent : 'transparent'} /><Text style={{ color: palette.ink, fontSize: 13 }}>Маңызды тапсырма</Text><View style={[styles.switch, priority ? styles.switchOn : null]}><View style={[styles.switchKnob, priority ? styles.switchKnobOn : null]} /></View></TouchableOpacity><PrimaryButton title={saving ? 'Сақталуда…' : 'Сақтау'} onPress={() => void save()} disabled={saving || !title.trim()} /></LumiDialog>
-    <LumiConfirmDialog visible={discard} title="Өзгерістер сақталмады" message="Сақтамай жабу керек пе?" confirmLabel="Сақтамай жабу" onClose={() => setDiscard(false)} onConfirm={() => { setDiscard(false); setModal(false); setMessage(''); }} />
-    <LumiConfirmDialog visible={Boolean(deleteTaskTarget)} title="Тапсырманы өшіру керек пе?" message={deleteTaskTarget?.title ?? ''} confirmLabel="Өшіру" onClose={() => setDeleteTaskTarget(null)} onConfirm={() => { const target = deleteTaskTarget; setDeleteTaskTarget(null); if (target) void applyChange(() => deleteTask(db, target.id)); }} />
-    <LumiConfirmDialog visible={carryConfirm} title="Істерді ертеңге көшіру керек пе?" message={`${tasks.filter((task) => !task.completed).length} аяқталмаған тапсырма ${addLocalDays(date, 1)} күніне көшіріледі.`} confirmLabel="Көшіру" onClose={() => setCarryConfirm(false)} onConfirm={() => { setCarryConfirm(false); void applyChange(() => db.withTransactionAsync(async () => { for (const task of tasks.filter((item) => !item.completed)) await moveTask(db, task, addLocalDays(date, 1)); })); }} />
+    <LumiDialog visible={modal && !discard} title={editing ? t('editTask') : t('newTask')} dismissible={!saving} onClose={closeForm}>{message ? <Text accessibilityRole="alert" style={{ color: palette.danger }}>{message}</Text> : null}<TextField label={t('taskName')} value={title} onChangeText={setTitle} placeholder={t('taskExample')} autoFocus onSubmitEditing={() => void save()} /><TimeControl value={time} change={setTime} /><View style={styles.priorityToggle}><Text>{t('remind')}</Text><Switch value={remind} onValueChange={async enabled => { if (!enabled) { setRemind(false); return; } try { const ok = await requestTaskPermission(); setRemind(ok); setDenied(!ok); } catch { setDenied(true); } }} /></View>{denied ? <Text onPress={() => void Linking.openSettings()}>{t('permission')}</Text> : null}{remind ? <Text>{t('late')}</Text> : null}<TouchableOpacity onPress={() => setPriority((v) => v ? 0 : 1)} style={styles.priorityToggle}><Star size={16} color={priority ? palette.accent : palette.muted} fill={priority ? palette.accent : 'transparent'} /><Text style={{ color: palette.ink, fontSize: 13 }}>{t('importantTask')}</Text><View style={[styles.switch, priority ? styles.switchOn : null]}><View style={[styles.switchKnob, priority ? styles.switchKnobOn : null]} /></View></TouchableOpacity><PrimaryButton title={saving ? t('saving') : t('save')} onPress={() => void save()} disabled={saving || !title.trim()} /></LumiDialog>
+    <LumiConfirmDialog visible={discard} title={t('unsaved')} message={t('discardPrompt')} confirmLabel={t('discard')} onClose={() => setDiscard(false)} onConfirm={() => { setDiscard(false); setModal(false); setMessage(''); }} />
+    <LumiConfirmDialog visible={Boolean(deleteTaskTarget)} title={t('deleteTask')} message={deleteTaskTarget?.title ?? ''} confirmLabel={t('delete')} onClose={() => setDeleteTaskTarget(null)} onConfirm={() => { const target = deleteTaskTarget; setDeleteTaskTarget(null); if (target) void applyChange(() => deleteTask(db, target.id)); }} />
+    <LumiConfirmDialog visible={carryConfirm} title={msg('uiMoveTasksToTomorrow')} message={format('carryTasks', tasks.filter((task) => !task.completed).length, addLocalDays(date, 1))} confirmLabel={msg('uiMove')} onClose={() => setCarryConfirm(false)} onConfirm={() => { setCarryConfirm(false); void applyChange(() => db.withTransactionAsync(async () => { for (const task of tasks.filter((item) => !item.completed)) await moveTask(db, task, addLocalDays(date, 1)); })); }} />
   </AppScreen>;
 }
 

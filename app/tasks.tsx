@@ -1,3 +1,4 @@
+import { format, currentMessage as msg, useTranslation } from '@/localization/useLanguage';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
@@ -11,6 +12,7 @@ type Task = { id: string; task_date: string; title: string; completed: number; d
 type Filter = 'all' | 'open' | 'done';
 
 export default function TasksScreen() {
+  const t = useTranslation();
   const db = useSQLiteContext();
   const { palette } = useAppAppearance();
   const styles = usePaletteStyles(createStyles);
@@ -21,11 +23,11 @@ export default function TasksScreen() {
   }, [db]);
   useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
   const shown = useMemo(() => tasks.filter((task) => filter === 'all' || (filter === 'done' ? Boolean(task.completed) : !task.completed)), [tasks, filter]);
-  const filters: [Filter, string][] = [['all', 'Барлығы'], ['open', 'Орындалмаған'], ['done', 'Орындалған']];
-  return <AppScreen title="Барлық тапсырма" subtitle={`${shown.length} іс`}>
+  const filters: [Filter, string][] = [['all', msg('uiSeeAll')], ['open', msg('uiIncomplete')], ['done', msg('uiCompleted')]];
+  return <AppScreen title={t('allTasks')} subtitle={format('taskCount', shown.length)}>
     <View style={styles.filters}>{filters.map(([key, label]) => <Pressable key={key} onPress={() => setFilter(key)} style={[styles.filter, { backgroundColor: filter === key ? palette.selectedBackground : palette.accentSoft }]} accessibilityRole="button" accessibilityState={{ selected: filter === key }}><Text style={[styles.filterText, { color: filter === key ? palette.selectedText : palette.ink }]}>{label}</Text></Pressable>)}</View>
-    {shown.map((task) => <Pressable key={task.id} onPress={() => router.push({ pathname: '/task/[id]', params: { id: task.id } })} accessibilityRole="button" accessibilityLabel={`${task.title}, ${task.task_date}${task.completed ? ', орындалған' : ', орындалмаған'}`}><Card style={styles.row}><View style={[styles.icon, { backgroundColor: palette.accentSoft }]}>{task.completed ? <CheckCircle2 size={19} color={palette.green} /> : <Circle size={19} color={palette.accent} />}</View><View style={{ flex: 1 }}><Text style={[styles.title, { color: palette.ink }, Boolean(task.completed) && { color: palette.muted, textDecorationLine: 'line-through' }]}>{task.title}</Text><Text style={[styles.meta, { color: palette.muted }]}>{task.task_date}{task.due_time ? ` · ${task.due_time}` : ''}</Text></View></Card></Pressable>)}
-    {!shown.length ? <Card style={styles.empty}><ListTodo size={24} color={palette.muted} /><Text style={styles.meta}>Бұл сүзгіде тапсырма жоқ.</Text></Card> : null}
+    {shown.map((task) => <Pressable key={task.id} onPress={() => router.push({ pathname: '/task/[id]', params: { id: task.id } })} accessibilityRole="button" accessibilityLabel={`${task.title}, ${task.task_date}${task.completed ? msg('uiCompletedLabel') : msg('uiIncompleteLabel')}`}><Card style={styles.row}><View style={[styles.icon, { backgroundColor: palette.accentSoft }]}>{task.completed ? <CheckCircle2 size={19} color={palette.green} /> : <Circle size={19} color={palette.accent} />}</View><View style={{ flex: 1 }}><Text style={[styles.title, { color: palette.ink }, Boolean(task.completed) && { color: palette.muted, textDecorationLine: 'line-through' }]}>{task.title}</Text><Text style={[styles.meta, { color: palette.muted }]}>{task.task_date}{task.due_time ? ` · ${task.due_time}` : ''}</Text></View></Card></Pressable>)}
+    {!shown.length ? <Card style={styles.empty}><ListTodo size={24} color={palette.muted} /><Text style={styles.meta}>{msg('uiNoTasksMatchThisFilter')}</Text></Card> : null}
   </AppScreen>;
 }
 

@@ -1,3 +1,4 @@
+import { currentMessage as msg, useTranslation, useLanguage } from '@/localization/useLanguage';
 import { useCallback, useState } from 'react';
 import { StyleSheet, TouchableOpacity } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
@@ -9,10 +10,13 @@ import type { Palette } from '@/services/appearance';
 import { getTheme } from '@/themes/registry';
 import type { Entry, Notebook, NotebookPage } from '@/types/models';
 
-const typeLabels = { general: 'Жалпы дәптер', journal: 'Күнделік', vocabulary: 'Сөздік', planner: 'Жоспар' } as const;
+
 type NotebookWithPages = { book: Notebook; pages: NotebookPage[]; entries: Entry[] };
 
 export default function EditorHome() {
+  const typeLabels = { general: msg('uiGeneralNotebook'), journal: msg('journal'), vocabulary: msg('vocabulary'), planner: msg('planner') } as const;
+  const t = useTranslation();
+  const locale = useLanguage(state => state.language);
   const { palette } = useAppAppearance();
   const styles = usePaletteStyles(createStyles);
   const db = useSQLiteContext(); const [items, setItems] = useState<NotebookWithPages[]>([]);
@@ -29,19 +33,19 @@ export default function EditorHome() {
     else if (book.type === 'vocabulary') router.push({ pathname: '/(tabs)/vocabulary', params: { notebookId: book.id } });
     else router.push({ pathname: '/(tabs)/planner', params: { notebookId: book.id } });
   };
-  return <AppScreen title="Редактор" subtitle="Өңдеу үшін дәптерді таңдаңыз" right={<TouchableOpacity style={styles.calendarButton} accessibilityRole="button" accessibilityLabel="Күнтізбені ашу" onPress={() => router.push('/calendar')}><CalendarDays size={20} color={palette.icon} /></TouchableOpacity>}>
+  return <AppScreen title={t('editor')} subtitle={msg('uiChooseANotebookToEdit')} right={<TouchableOpacity style={styles.calendarButton} accessibilityRole="button" accessibilityLabel={msg('uiOpenCalendar')} onPress={() => router.push('/calendar')}><CalendarDays size={20} color={palette.icon} /></TouchableOpacity>}>
     <View style={styles.list}>
       {items.map((item) => { const { book, pages, entries } = item; const theme = getTheme(book.themeId); const Icon = book.type === 'vocabulary' ? Languages : BookOpen; return <Card key={book.id} style={styles.card}>
-        <View style={styles.row}><View style={[styles.cover, { backgroundColor: theme.cover }]}><Icon size={19} color="#FFF9F1" /></View><View style={{ flex: 1 }}><Text style={styles.title}>{book.title}</Text><Text style={styles.subtitle}>{typeLabels[book.type]} · {new Intl.DateTimeFormat('kk-KZ', { day: 'numeric', month: 'short' }).format(new Date(book.updatedAt))}</Text></View></View>
+        <View style={styles.row}><View style={[styles.cover, { backgroundColor: theme.cover }]}><Icon size={19} color="#FFF9F1" /></View><View style={{ flex: 1 }}><Text style={styles.title}>{book.title}</Text><Text style={styles.subtitle}>{typeLabels[book.type]} · {new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(new Date(book.updatedAt))}</Text></View></View>
         {book.type === 'general' ? <>
-          {pages.slice(0, 4).map((page) => <TouchableOpacity key={page.id} style={[styles.pageRow, { borderColor: palette.divider }]} onPress={() => openEditor(item, page)}><Text style={styles.pageName} numberOfLines={1}>{page.title || page.content.slice(0, 55) || 'Атаусыз бет'}</Text><Edit3 size={14} color={palette.accent} /></TouchableOpacity>)}
-          <TouchableOpacity style={styles.action} onPress={() => openEditor(item)}><FilePlus2 size={16} color={palette.accent} /><Text style={styles.actionText}>Жаңа бет</Text></TouchableOpacity>
+          {pages.slice(0, 4).map((page) => <TouchableOpacity key={page.id} style={[styles.pageRow, { borderColor: palette.divider }]} onPress={() => openEditor(item, page)}><Text style={styles.pageName} numberOfLines={1}>{page.title || page.content.slice(0, 55) || msg('uiUntitledPage')}</Text><Edit3 size={14} color={palette.accent} /></TouchableOpacity>)}
+          <TouchableOpacity style={styles.action} onPress={() => openEditor(item)}><FilePlus2 size={16} color={palette.accent} /><Text style={styles.actionText}>{t('newPage')}</Text></TouchableOpacity>
         </> : book.type === 'journal' ? <>
           {entries.slice(0, 4).map((entry) => <TouchableOpacity key={entry.id} style={[styles.pageRow, { borderColor: palette.divider }]} onPress={() => router.push({ pathname: '/(tabs)/journal', params: { notebookId: book.id, date: entry.date } })}><Text style={styles.pageName} numberOfLines={1}>{entry.title || entry.content.slice(0, 55) || entry.date}</Text><Text style={styles.entryDate}>{entry.date}</Text></TouchableOpacity>)}
-          <TouchableOpacity style={styles.action} onPress={() => openEditor(item)}><FilePlus2 size={16} color={palette.accent} /><Text style={styles.actionText}>Бүгінгі жазба</Text></TouchableOpacity>
-        </> : <TouchableOpacity style={styles.action} onPress={() => openEditor(item)}><Edit3 size={16} color={palette.accent} /><Text style={styles.actionText}>Өңдеуді ашу</Text><ChevronRight size={16} color={palette.accent} /></TouchableOpacity>}
+          <TouchableOpacity style={styles.action} onPress={() => openEditor(item)}><FilePlus2 size={16} color={palette.accent} /><Text style={styles.actionText}>{msg('uiTodaySEntry')}</Text></TouchableOpacity>
+        </> : <TouchableOpacity style={styles.action} onPress={() => openEditor(item)}><Edit3 size={16} color={palette.accent} /><Text style={styles.actionText}>{msg('uiOpenEditor')}</Text><ChevronRight size={16} color={palette.accent} /></TouchableOpacity>}
       </Card>; })}
-      {!items.length ? <View style={styles.empty}><BookOpen size={30} color={palette.accent} /><Text style={styles.title}>Әзірге дәптер жоқ</Text><Text style={styles.subtitle}>Кітап сөресінен жаңа дәптер қосыңыз.</Text></View> : null}
+      {!items.length ? <View style={styles.empty}><BookOpen size={30} color={palette.accent} /><Text style={styles.title}>{msg('uiNoNotebooksYet')}</Text><Text style={styles.subtitle}>{msg('uiAddANotebookFromTheShelf')}</Text></View> : null}
     </View>
   </AppScreen>;
 }

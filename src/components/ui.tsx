@@ -1,3 +1,4 @@
+import { useTranslation } from '@/localization/useLanguage';
 import type { ComponentRef, PropsWithChildren, ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type StyleProp, type TextInputProps, type ViewStyle, type TextProps, type ViewProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -57,13 +58,14 @@ export const ThemedView = forwardRef<ComponentRef<typeof View>, ViewProps>(funct
 });
 
 export function AppScreen({ children, title, subtitle, themeId, scroll = true, right, contentStyle }: PropsWithChildren<{ title?: string; subtitle?: string; themeId?: ThemeId; scroll?: boolean; right?: ReactNode; contentStyle?: ViewStyle }>) {
+  const t = useTranslation();
   const router = useRouter(); const segments = useSegments() as string[]; const theme = useNotebookTheme(themeId ?? 'warm'); const isTopTab = segments[0] === '(tabs)' && ['', 'index', 'editor', 'planner', 'vocabulary', 'more'].includes(segments[1] ?? ''); const canShowBack = useCanGoBack() && !isTopTab;
   const body = <View style={[styles.content, contentStyle]}>{children}</View>;
   const appearance = useAppAppearance(); const pageColor = themeId ? theme.page : appearance.palette.background; const inkColor = themeId ? theme.ink : appearance.palette.ink; const mutedColor = themeId ? theme.muted : appearance.palette.muted;
   return <SafeAreaView style={[styles.safe, { backgroundColor: appearance.palette.background }]} edges={segments[0] === '(tabs)' ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']}>
     <View style={[styles.safe, { backgroundColor: pageColor }]}>
     {(title || right) && <View style={[styles.header, { backgroundColor: pageColor }]}>
-      {canShowBack ? <TouchableOpacity onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Артқа" hitSlop={8}><ArrowLeft size={21} color={inkColor} /></TouchableOpacity> : <View style={styles.back}><Text style={[styles.brandSmall, { color: appearance.palette.accent }]}>L</Text></View>}
+      {canShowBack ? <TouchableOpacity onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel={t('back')} hitSlop={8}><ArrowLeft size={21} color={inkColor} /></TouchableOpacity> : <View style={styles.back}><Text style={[styles.brandSmall, { color: appearance.palette.accent }]}>L</Text></View>}
       <View style={styles.headerText}><Text style={[styles.headerTitle, { color: inkColor }]}>{title ?? 'LUMI'}</Text>{subtitle ? <Text style={[styles.headerSubtitle, { color: mutedColor }]}>{subtitle}</Text> : null}</View>
       {right ?? <View style={{ width: 34 }} />}
     </View>}
@@ -97,8 +99,9 @@ export function SectionTitle({ title, action, onAction }: { title: string; actio
 }
 
 export function SearchButton({ onPress }: { onPress: () => void }) {
+  const t = useTranslation();
   const { palette } = useAppAppearance();
-  return <TouchableOpacity style={[styles.search, { backgroundColor: palette.iconContainer }]} onPress={onPress} accessibilityRole="button" accessibilityLabel="Іздеу"><Search size={19} color={palette.icon} /></TouchableOpacity>;
+  return <TouchableOpacity style={[styles.search, { backgroundColor: palette.iconContainer }]} onPress={onPress} accessibilityRole="button" accessibilityLabel={t('search')}><Search size={19} color={palette.icon} /></TouchableOpacity>;
 }
 
 const styles = StyleSheet.create({

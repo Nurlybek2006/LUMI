@@ -1,3 +1,4 @@
+import { format, currentMessage as msg, useTranslation, useLanguage } from '@/localization/useLanguage';
 import type { Palette as AppPalette } from '@/services/appearance';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type TextInputInstance } from 'react-native';
@@ -18,10 +19,7 @@ import { randomUUID } from 'expo-crypto';
 
 type SavePayload = { notebookId: string; date: string; title: string; content: string; blocks: EntryBlock[]; mood: string | null; tags: string[] };
 const moods = ['😊', '😌', '🤔', '😔', '🔥'];
-const blockKinds = [
-  { type: 'paragraph', label: 'Мәтін', icon: List }, { type: 'list', label: 'Тізім', icon: List }, { type: 'heading', label: 'Тақырып', icon: Heading2 },
-  { type: 'quote', label: 'Дәйексөз', icon: Quote }, { type: 'checklist', label: 'Тізім', icon: CheckSquare }, { type: 'code', label: 'Код', icon: Code2 }
-] as const;
+
 
 export default function JournalScreen() {
   const params = useLocalSearchParams<{ date?: string; notebookId?: string }>();
@@ -31,6 +29,12 @@ export default function JournalScreen() {
 }
 
 function JournalEditor({ initialDate, requestedNotebookId }: { initialDate: string; requestedNotebookId: string | undefined }) {
+  const blockKinds = [
+  { type: 'paragraph', label: msg('uiText'), icon: List }, { type: 'list', label: msg('uiList'), icon: List }, { type: 'heading', label: msg('uiTheme'), icon: Heading2 },
+  { type: 'quote', label: msg('uiQuote'), icon: Quote }, { type: 'checklist', label: msg('uiList'), icon: CheckSquare }, { type: 'code', label: msg('uiCode'), icon: Code2 }
+] as const;
+  const t = useTranslation();
+  const locale = useLanguage(state => state.language);
   const styles = usePaletteStyles(createStyles);
   const { palette } = useAppAppearance();
   const db = useSQLiteContext();
@@ -53,16 +57,16 @@ function JournalEditor({ initialDate, requestedNotebookId }: { initialDate: stri
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRefs = useRef<Record<string, TextInputInstance | null>>({});
   const selectionRef = useRef<Record<string, { start: number; end: number }>>({});
-  const dateLabel = useMemo(() => new Intl.DateTimeFormat('kk-KZ', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${date}T12:00:00`)), [date]);
+  const dateLabel = useMemo(() => new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${date}T12:00:00`)), [date, locale]);
 
   if (queueRef.current === null) queueRef.current = new SaveQueue(async (value) => {
     const hasContent = value.title.trim() || value.tags.length || value.blocks.some((block) => block.type === 'image' || Boolean(block.text?.trim()));
-    if (!hasContent && !(await getEntry(db, value.notebookId, value.date))) { setSaveState('Жаңа жазба'); return; }
+    if (!hasContent && !(await getEntry(db, value.notebookId, value.date))) { setSaveState(msg('uiNewEntry')); return; }
     const id = await saveEntry(db, value, entryId ?? undefined);
     try { await pruneUnusedMedia(db); } catch { /* A media cleanup failure must not invalidate a saved journal entry. */ }
-    setEntryId(id); setSaveState('Сақталды');
+    setEntryId(id); setSaveState(msg('uiSaved'));
   });
-  const reportSaveFailure = useCallback((error: unknown) => setSaveState(error instanceof Error ? `Сақтау қатесі: ${error.message}` : 'Сақтау қатесі'), []);
+  const reportSaveFailure = useCallback((error: unknown) => setSaveState(error instanceof Error ? format('saveError', error.message) : msg('uiSaveError')), []);
 
   const load = useCallback(async (newDate: string) => {
     const requestId = ++loadSequence.current;
@@ -76,7 +80,7 @@ function JournalEditor({ initialDate, requestedNotebookId }: { initialDate: stri
     if (requestId !== loadSequence.current) return;
     setTitle(entry?.title ?? ''); setMood(entry?.mood ?? null); setTagsText(entry?.tags.join(', ') ?? '');
     setBlocks(entry?.blocks.length ? entry.blocks : [{ id: randomUUID(), type: 'paragraph', text: '' }]);
-    setEntryId(entry?.id ?? null); setLoaded(true); setSaveState(entry ? 'Сақталды' : 'Жаңа жазба');
+    setEntryId(entry?.id ?? null); setLoaded(true); setSaveState(entry ? msg('uiSaved') : msg('uiNewEntry'));
   }, [db, requestedNotebookId]);
 
   // Rehydrate the selected entry from SQLite whenever the user changes journal dates.
@@ -88,7 +92,7 @@ function JournalEditor({ initialDate, requestedNotebookId }: { initialDate: stri
     latestPayload.current = payload;
     const timer = setTimeout(() => {
       saveTimerRef.current = null;
-      setSaveState('Сақталып жатыр…');
+      setSaveState(msg('uiSavingChanges'));
       void queueRef.current?.enqueue(payload).catch(reportSaveFailure);
     }, 650);
     saveTimerRef.current = timer;
@@ -106,7 +110,7 @@ function JournalEditor({ initialDate, requestedNotebookId }: { initialDate: stri
 
   const changeDate = async (next: string) => {
     try { await flushLatest(); setLoaded(false); setDate(next); }
-    catch (error) { reportSaveFailure(error); Alert.alert('Жазба сақталмады', error instanceof Error ? error.message : 'Қайта көріңіз.'); }
+    catch (error) { reportSaveFailure(error); Alert.alert(msg('uiCouldNotSaveEntry'), error instanceof Error ? error.message : msg('uiTryAgain')); }
   };
   const addBlock = (type: EntryBlock['type']) => setBlocks((items) => [...items, { id: randomUUID(), type, text: '', ...(type === 'checklist' ? { checked: false } : {}) }]);
   const updateBlock = (id: string, text: string) => setBlocks((items) => items.map((block) => block.id === id ? { ...block, text } : block));
@@ -117,7 +121,7 @@ function JournalEditor({ initialDate, requestedNotebookId }: { initialDate: stri
     const asset = picked.canceled ? null : picked.assets[0];
     if (!asset) return;
     try { const relativePath = await storeImage(asset.uri); setBlocks((items) => [...items, { id: randomUUID(), type: 'image', uri: relativePath }]); }
-    catch (error) { Alert.alert('Сурет қосылмады', error instanceof Error ? error.message : 'Қайта көріңіз.'); }
+    catch (error) { Alert.alert(msg('uiCouldNotAddImage'), error instanceof Error ? error.message : msg('uiTryAgain')); }
   };
 
   const formatSelection = (block: EntryBlock, marker: string) => {
@@ -134,7 +138,7 @@ function JournalEditor({ initialDate, requestedNotebookId }: { initialDate: stri
     setConfirmDelete(false);
     const clearDraft = () => {
       const blank: EntryBlock = { id: randomUUID(), type: 'paragraph', text: '' };
-      setEntryId(null); setTitle(''); setBlocks([blank]); setMood(null); setTagsText(''); setSaveState('Жаңа жазба');
+      setEntryId(null); setTitle(''); setBlocks([blank]); setMood(null); setTagsText(''); setSaveState(msg('uiNewEntry'));
       latestPayload.current = { notebookId, date, title: '', content: '', blocks: [blank], mood: null, tags: [] };
     };
     if (!entryId) { clearDraft(); return; }
@@ -145,53 +149,53 @@ function JournalEditor({ initialDate, requestedNotebookId }: { initialDate: stri
       try { await pruneUnusedMedia(db); } catch { /* Removing the entry already committed; stale files can be cleaned later. */ }
       clearDraft();
     } catch (error) {
-      Alert.alert('Жазба өшірілмеді', error instanceof Error ? error.message : 'Қайта көріңіз.');
+      Alert.alert(msg('uiCouldNotDeleteEntry'), error instanceof Error ? error.message : msg('uiTryAgain'));
     }
   };
 
   const theme = useNotebookTheme(themeId);
-  const calendarButton = <TouchableOpacity accessibilityRole="button" accessibilityLabel="Күнтізбені ашу" style={styles.iconButton} onPress={() => router.push({ pathname: '/calendar', params: { date } })}><CalendarDays size={19} color={palette.ink} /></TouchableOpacity>;
-  if (!loaded) return <AppScreen title="Күнделік" subtitle="Жүктелуде…" />;
-  if (!notebookId) return <AppScreen right={calendarButton} title="Күнделік" subtitle={requestedNotebookId ? 'Бұл күнделік табылмады.' : 'Жазба қосу үшін күнделік жасаңыз.'}>
-    <TextField label="Күнделіктің атауы" value={journalName} onChangeText={setJournalName} />
-    <PrimaryButton title="Күнделік жасау" disabled={!journalName.trim()} onPress={async () => {
+  const calendarButton = <TouchableOpacity accessibilityRole="button" accessibilityLabel={msg('uiOpenCalendar')} style={styles.iconButton} onPress={() => router.push({ pathname: '/calendar', params: { date } })}><CalendarDays size={19} color={palette.ink} /></TouchableOpacity>;
+  if (!loaded) return <AppScreen title={t('journal')} subtitle={t('loading')} />;
+  if (!notebookId) return <AppScreen right={calendarButton} title={t('journal')} subtitle={requestedNotebookId ? msg('uiJournalNotFound') : msg('uiCreateAJournalToAddEntries')}>
+    <TextField label={msg('uiJournalName')} value={journalName} onChangeText={setJournalName} />
+    <PrimaryButton title={msg('uiCreateJournal')} disabled={!journalName.trim()} onPress={async () => {
       if (creatingJournal.current) return;
       creatingJournal.current = true;
       try {
         const id = await createNotebook(db, journalName, themeId, 'journal');
         router.setParams({ notebookId: id });
-      } catch (error) { Alert.alert('Күнделік жасалмады', error instanceof Error ? error.message : 'Қайталап көріңіз.'); }
+      } catch (error) { Alert.alert(msg('uiCouldNotCreateJournal'), error instanceof Error ? error.message : msg('uiPleaseTryAgain')); }
       finally { creatingJournal.current = false; }
     }} />
   </AppScreen>;
-  return <AppScreen title="Күнделік" subtitle={saveState} themeId={themeId} right={calendarButton} scroll={false} contentStyle={{ paddingHorizontal: 15, paddingBottom: 0 }}>
+  return <AppScreen title={t('journal')} subtitle={saveState} themeId={themeId} right={calendarButton} scroll={false} contentStyle={{ paddingHorizontal: 15, paddingBottom: 0 }}>
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={8}>
       <View style={styles.dateBar}>
         <TouchableOpacity onPress={() => void changeDate(addLocalDays(date, -1))} style={styles.dateArrow}><ArrowLeft size={18} color={palette.ink} /></TouchableOpacity>
-        <TouchableOpacity onPress={() => router.push({ pathname: '/calendar', params: { date } })} style={styles.dateCenter}><Text style={styles.dateText}>{dateLabel}</Text><Text style={styles.dateSub}>{date === localDate() ? 'Бүгінгі бет' : 'Күнді ауыстыру үшін күнтізбені ашыңыз'}</Text></TouchableOpacity>
-        <TouchableOpacity onPress={() => void changeDate(addLocalDays(date, 1))} style={styles.dateArrow} accessibilityLabel="Келесі күн"><ArrowRight size={18} color={palette.ink} /></TouchableOpacity>
+        <TouchableOpacity onPress={() => router.push({ pathname: '/calendar', params: { date } })} style={styles.dateCenter}><Text style={styles.dateText}>{dateLabel}</Text><Text style={styles.dateSub}>{date === localDate() ? msg('uiTodaySPage') : msg('uiOpenTheCalendarToChangeTheDay')}</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => void changeDate(addLocalDays(date, 1))} style={styles.dateArrow} accessibilityLabel={msg('uiNextDay')}><ArrowRight size={18} color={palette.ink} /></TouchableOpacity>
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
         <View style={[styles.paper, { backgroundColor: theme.page, borderColor: theme.line }]}><View style={styles.paperTop}><Text style={[styles.paperBrand, { color: theme.muted }]}>L U M I</Text><Text style={[styles.pageNo, { color: theme.accent }]}>✧</Text></View>
-          <TextInput value={title} onChangeText={setTitle} placeholder="Бүгінгі ойыңызға ат беріңіз" placeholderTextColor={theme.muted} style={[styles.titleInput, { color: theme.ink, fontFamily: theme.serif }]} maxLength={120} accessibilityLabel="Жазба тақырыбы" />
+          <TextInput value={title} onChangeText={setTitle} placeholder={msg('uiGiveTodaySThoughtATitle')} placeholderTextColor={theme.muted} style={[styles.titleInput, { color: theme.ink, fontFamily: theme.serif }]} maxLength={120} accessibilityLabel={msg('uiEntryTitle')} />
           <View style={[styles.rule, { backgroundColor: theme.line }]} />
-          {!loaded ? <Text style={{ color: theme.muted, paddingVertical: 28 }}>Бет ашылып жатыр…</Text> : blocks.map((block) => <View key={block.id} style={[styles.block, block.type === 'quote' ? [styles.quoteBlock, { borderLeftColor: theme.accent }] : null, block.type === 'code' ? [styles.codeBlock, { backgroundColor: theme.line }] : null]}>
-            {block.type === 'image' && block.uri ? <View style={styles.imageWrap}><Image source={{ uri: mediaUri(block.uri) }} style={styles.entryImage} resizeMode="cover" /><TouchableOpacity style={styles.imageRemove} onPress={() => deleteBlock(block.id)} accessibilityLabel="Суретті өшіру"><Trash2 size={15} color="#FFF" /></TouchableOpacity></View> : <View style={styles.textBlockRow}>
+          {!loaded ? <Text style={{ color: theme.muted, paddingVertical: 28 }}>{msg('uiOpeningPage')}</Text> : blocks.map((block) => <View key={block.id} style={[styles.block, block.type === 'quote' ? [styles.quoteBlock, { borderLeftColor: theme.accent }] : null, block.type === 'code' ? [styles.codeBlock, { backgroundColor: theme.line }] : null]}>
+            {block.type === 'image' && block.uri ? <View style={styles.imageWrap}><Image source={{ uri: mediaUri(block.uri) }} style={styles.entryImage} resizeMode="cover" /><TouchableOpacity style={styles.imageRemove} onPress={() => deleteBlock(block.id)} accessibilityLabel={msg('uiRemoveImage')}><Trash2 size={15} color="#FFF" /></TouchableOpacity></View> : <View style={styles.textBlockRow}>
               {block.type === 'checklist' ? <TouchableOpacity onPress={() => setBlocks((items) => items.map((b) => b.id === block.id ? { ...b, checked: !b.checked } : b))} style={[styles.checkbox, block.checked ? styles.checked : null]}><Text style={{ color: palette.onAccent, fontSize: 11 }}>{block.checked ? '✓' : ''}</Text></TouchableOpacity> : null}
-              <TextInput ref={(ref) => { inputRefs.current[block.id] = ref; }} value={block.text ?? ''} onChangeText={(text) => updateBlock(block.id, text)} onSelectionChange={(e) => { selectionRef.current[block.id] = e.nativeEvent.selection; }} placeholder={block.type === 'heading' ? 'Бөлім атауы' : block.type === 'quote' ? 'Есте қалсын деген сөз…' : block.type === 'code' ? 'Код үзіндісі…' : block.type === 'checklist' ? 'Тапсырма…' : block.type === 'list' ? 'Тізім тармағы…' : 'Ойыңызды осы жерге жазыңыз…'} placeholderTextColor={theme.muted} multiline style={[styles.bodyInput, block.type === 'heading' ? styles.headingInput : null, block.type === 'quote' ? styles.quoteInput : null, block.type === 'code' ? styles.codeInput : null, block.type === 'list' ? styles.listInput : null, { color: block.checked ? theme.muted : theme.ink }]} accessibilityLabel={`${block.type} мәтіні`} />
-              <TouchableOpacity onPress={() => deleteBlock(block.id)} style={styles.removeBlock} accessibilityLabel="Блокты өшіру"><Text style={{ color: palette.secondaryText, fontSize: 18 }}>×</Text></TouchableOpacity>
+              <TextInput ref={(ref) => { inputRefs.current[block.id] = ref; }} value={block.text ?? ''} onChangeText={(text) => updateBlock(block.id, text)} onSelectionChange={(e) => { selectionRef.current[block.id] = e.nativeEvent.selection; }} placeholder={block.type === 'heading' ? msg('uiSectionHeading') : block.type === 'quote' ? msg('uiAQuoteToRemember') : block.type === 'code' ? msg('uiCodeSnippet') : block.type === 'checklist' ? msg('uiTask') : block.type === 'list' ? msg('uiListItem') : msg('uiWriteYourThoughtsHere')} placeholderTextColor={theme.muted} multiline style={[styles.bodyInput, block.type === 'heading' ? styles.headingInput : null, block.type === 'quote' ? styles.quoteInput : null, block.type === 'code' ? styles.codeInput : null, block.type === 'list' ? styles.listInput : null, { color: block.checked ? theme.muted : theme.ink }]} accessibilityLabel={format('blockText', block.type)} />
+              <TouchableOpacity onPress={() => deleteBlock(block.id)} style={styles.removeBlock} accessibilityLabel={msg('uiRemoveBlock')}><Text style={{ color: palette.secondaryText, fontSize: 18 }}>×</Text></TouchableOpacity>
             </View>}
-            {['paragraph', 'list', 'checklist', 'quote'].includes(block.type) && block.type !== 'checklist' ? <View style={styles.formatRow}><TouchableOpacity onPress={() => formatSelection(block, '**')}><Bold size={14} color={palette.muted} /></TouchableOpacity><TouchableOpacity onPress={() => formatSelection(block, '_')}><Italic size={14} color={palette.muted} /></TouchableOpacity><Text style={styles.formatHint}>Белгіленген мәтінді пішімдеу</Text></View> : null}
+            {['paragraph', 'list', 'checklist', 'quote'].includes(block.type) && block.type !== 'checklist' ? <View style={styles.formatRow}><TouchableOpacity onPress={() => formatSelection(block, '**')}><Bold size={14} color={palette.muted} /></TouchableOpacity><TouchableOpacity onPress={() => formatSelection(block, '_')}><Italic size={14} color={palette.muted} /></TouchableOpacity><Text style={styles.formatHint}>{t('formatText')}</Text></View> : null}
           </View>)}
-          <TouchableOpacity onPress={addImage} style={styles.addImage}><ImagePlus size={17} color={palette.accent} /><Text style={styles.addImageText}>Сурет қосу</Text></TouchableOpacity>
+          <TouchableOpacity onPress={addImage} style={styles.addImage}><ImagePlus size={17} color={palette.accent} /><Text style={styles.addImageText}>{t('addImage')}</Text></TouchableOpacity>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.blockToolbar}>{blockKinds.map((item) => { const Icon = item.icon; return <TouchableOpacity key={item.type} style={styles.toolChip} onPress={() => addBlock(item.type)}><Icon size={14} color={palette.accent} /><Text style={styles.toolText}>{item.label}</Text></TouchableOpacity>; })}</ScrollView>
-          <View style={styles.moodRow}><Text style={styles.metaLabel}>Көңіл күй</Text>{moods.map((item) => <TouchableOpacity key={item} onPress={() => setMood((current) => current === item ? null : item)} style={[styles.mood, mood === item ? styles.moodSelected : null]}><Text style={{ fontSize: 18 }}>{item}</Text></TouchableOpacity>)}</View>
-          <TextField label="Белгілер (үтірмен бөліңіз)" value={tagsText} onChangeText={setTagsText} placeholder="саяхат, ой, отбасы" containerStyle={{ marginTop: 18 }} autoCapitalize="none" />
-          <View style={styles.saveRow}><Text style={styles.autosave}><Save size={12} color={palette.green} />  Автоматты сақтау қосулы</Text>{entryId ? <TouchableOpacity onPress={() => setConfirmDelete(true)} accessibilityLabel="Жазбаны өшіру"><Trash2 size={17} color={palette.red} /></TouchableOpacity> : null}</View>
+          <View style={styles.moodRow}><Text style={styles.metaLabel}>{msg('uiMood')}</Text>{moods.map((item) => <TouchableOpacity key={item} onPress={() => setMood((current) => current === item ? null : item)} style={[styles.mood, mood === item ? styles.moodSelected : null]}><Text style={{ fontSize: 18 }}>{item}</Text></TouchableOpacity>)}</View>
+          <TextField label={msg('uiTagsSeparatedByCommas')} value={tagsText} onChangeText={setTagsText} placeholder={msg('uiTravelThoughtsFamily')} containerStyle={{ marginTop: 18 }} autoCapitalize="none" />
+          <View style={styles.saveRow}><Text style={styles.autosave}><Save size={12} color={palette.green} />  {"  " + msg('uiAutosaveIsOn')}</Text>{entryId ? <TouchableOpacity onPress={() => setConfirmDelete(true)} accessibilityLabel={msg('uiDeleteEntry')}><Trash2 size={17} color={palette.red} /></TouchableOpacity> : null}</View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
-    <LumiConfirmDialog visible={confirmDelete} title="Жазбаны өшіру керек пе?" message="Бұл әрекетті қайтару мүмкін емес." confirmLabel="Өшіру" onClose={() => setConfirmDelete(false)} onConfirm={() => void removeEntry()} />
+    <LumiConfirmDialog visible={confirmDelete} title={msg('uiDeleteThisEntry')} message={msg('uiThisActionCannotBeUndone')} confirmLabel={t('delete')} onClose={() => setConfirmDelete(false)} onConfirm={() => void removeEntry()} />
   </AppScreen>;
 }
 

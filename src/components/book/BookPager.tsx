@@ -1,3 +1,4 @@
+import { currentMessage as msg, useLanguage as useInterfaceLanguage } from '@/localization/useLanguage';
 /* eslint react-hooks/immutability: off, react-hooks/refs: off -- Gesture callbacks execute after render and use refs only as lifecycle guards. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View, type HostInstance } from 'react-native';
@@ -24,6 +25,7 @@ type Props = {
 // The same controller owns arrows and completed swipes. Native code recognizes
 // the gesture; JS validates the intent once. Only frame interpolation runs on UI.
 export function BookPager({ index, pageIds, mode, paper, renderPage, onSelect }: Props) {
+  useInterfaceLanguage(state => state.language);
   const { palette } = useAppAppearance();
   const gate = useMemo(() => new PageTurnGate(), []);
   const focused = useRef(false);
@@ -128,11 +130,11 @@ export function BookPager({ index, pageIds, mode, paper, renderPage, onSelect }:
       {([-1, 1] as const).map(step => {
         const disabled = step < 0 ? index === 0 : index >= pageIds.length - 1;
         const Icon = step < 0 ? ChevronLeft : ChevronRight;
-        return <TouchableOpacity key={step} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }} accessibilityLabel={step < 0 ? 'Алдыңғы бет' : 'Келесі бет'} onPress={() => requestTurn(step, size.height * 0.78)} style={[styles.arrow, { backgroundColor: palette.iconContainer }]}>
+        return <TouchableOpacity key={step} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }} accessibilityLabel={step < 0 ? msg('uiPreviousPage') : msg('uiNextPage')} onPress={() => requestTurn(step, size.height * 0.78)} style={[styles.arrow, { backgroundColor: palette.iconContainer }]}>
           <Icon size={22} color={disabled ? palette.disabledText : palette.icon} />
         </TouchableOpacity>;
       })}
-      <View pointerEvents="none" style={styles.counter}><Text accessibilityLiveRegion="polite" style={{ color: palette.secondaryText }}>{index + 1} / {pageIds.length} бет</Text></View>
+      <View pointerEvents="none" style={styles.counter}><Text accessibilityLiveRegion="polite" style={{ color: palette.secondaryText }}>{index + 1} / {pageIds.length} {" " + msg('uiPages')}</Text></View>
     </View>
   </View>;
 }
