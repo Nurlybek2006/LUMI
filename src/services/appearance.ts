@@ -6,7 +6,7 @@ export type Palette = {
   cardText: string; primaryText: string; secondaryText: string; mutedText: string; accentForeground: string; accentSurface: string;
   icon: string; iconContainer: string; inputBackground: string; inputText: string; placeholder: string; border: string;
   divider: string; selectedBackground: string; selectedText: string; disabledBackground: string; disabledText: string;
-  navigationBackground: string; modalBackground: string; danger: string; success: string;
+  navigationBackground: string; modalBackground: string; danger: string; success: string; onAccent: string;
 };
 
 function createPalette(dark: boolean): Palette {
@@ -20,7 +20,8 @@ function createPalette(dark: boolean): Palette {
     accentForeground: dark ? '#F2C89D' : '#704126', accentSurface: values.accentSoft, icon: values.ink, iconContainer: values.accentSoft,
     inputBackground: values.paper, inputText: values.ink, placeholder: values.muted, border: values.line, divider: values.line,
     selectedBackground: values.ink, selectedText: values.paper, disabledBackground: values.accentSoft, disabledText: values.muted,
-    navigationBackground: values.navigation, modalBackground: values.elevated, danger: values.red, success: values.green
+    navigationBackground: values.navigation, modalBackground: values.elevated, danger: values.red, success: values.green,
+    onAccent: dark ? values.background : values.paper
   };
 }
 
@@ -41,4 +42,8 @@ export function contrastRatio(foreground: string, background: string): number {
   };
   const a = luminance(foreground); const b = luminance(background);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+export function coverTextColor(cover: string) {
+  return contrastRatio('#FFFFFF', cover) >= 4.5 ? '#FFFFFF' : '#171410';
 }

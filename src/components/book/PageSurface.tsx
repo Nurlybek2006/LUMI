@@ -3,13 +3,13 @@ import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { HostInstance, StyleProp, TextStyle } from 'react-native';
 import type { ThemeId } from '@/types/models';
 import type { RenderedBookPage } from '@/utils/pagination';
-import { getTheme } from '@/themes/registry';
+import { useNotebookTheme } from '@/components/ui';
 import { mediaUri } from '@/services/media';
 
 type Props = { page: RenderedBookPage; pageNumber: number; themeId: ThemeId };
 
 export const PageSurface = forwardRef<HostInstance, Props>(function PageSurface({ page, pageNumber, themeId }, ref) {
-  const theme = getTheme(themeId);
+  const theme = useNotebookTheme(themeId);
   return <View ref={ref} collapsable={false} style={[styles.page, { backgroundColor: theme.page, borderColor: theme.line }]}>
     <View style={[styles.marginLine, { backgroundColor: theme.accent }]} />
     <View style={styles.pageTop}><Text style={[styles.pageBrand, { color: theme.muted }]}>L U M I</Text><Text style={[styles.pageCounter, { color: theme.muted }]}>{pageNumber}</Text></View>

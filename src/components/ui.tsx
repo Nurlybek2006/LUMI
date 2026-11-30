@@ -2,12 +2,12 @@ import type { ComponentRef, PropsWithChildren, ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type StyleProp, type TextInputProps, type ViewStyle, type TextProps, type ViewProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, ChevronRight, Search } from 'lucide-react-native';
-import { useRouter, useSegments } from 'expo-router';
+import { useCanGoBack, useRouter, useSegments } from 'expo-router';
 import { getTheme } from '@/themes/registry';
 import type { ThemeId } from '@/types/models';
-import { createContext, forwardRef, useContext } from 'react';
+import { createContext, forwardRef, useContext, useMemo } from 'react';
 import type { AppearanceMode, Palette } from '@/services/appearance';
-import { lightPalette } from '@/services/appearance';
+import { darkPalette, lightPalette, contrastRatio } from '@/services/appearance';
 
 let activePalette = lightPalette;
 export function setGlobalColorTokens(palette: Palette) { activePalette = palette; }
@@ -16,6 +16,26 @@ export const colors = {
 };
 export const AppAppearanceContext = createContext<{ mode: AppearanceMode; palette: Palette; setMode: (mode: AppearanceMode) => void }>({ mode: 'system', palette: lightPalette, setMode: () => undefined });
 export const useAppAppearance = () => useContext(AppAppearanceContext);
+
+export function usePaletteStyles<T>(createStyles: (palette: Palette) => T): T {
+  const { palette } = useAppAppearance();
+  return useMemo(() => createStyles(palette), [createStyles, palette]);
+}
+
+export function useNotebookTheme(id: string) {
+  const { palette } = useAppAppearance();
+  return useMemo(() => {
+    const theme = getTheme(id);
+    if (palette === darkPalette) {
+      return { ...theme, page: palette.surface, ink: palette.primaryText, muted: palette.secondaryText, line: palette.divider, accent: palette.accent };
+    }
+    return {
+      ...theme,
+      muted: contrastRatio(theme.muted, theme.page) >= 4.5 ? theme.muted : theme.ink,
+      accent: contrastRatio(theme.accent, theme.page) >= 4.5 ? theme.accent : theme.ink
+    };
+  }, [id, palette]);
+}
 
 const textTokenMap: Record<string, keyof Palette> = {
   '#302820': 'ink', '#40352c': 'ink', '#382820': 'ink', '#887c70': 'muted', '#897c70': 'muted', '#766b61': 'muted', '#71675e': 'muted', '#a3988c': 'muted', '#9e9387': 'muted', '#a79b8e': 'muted', '#81709a': 'muted', '#85749f': 'muted', '#9b9084': 'muted', '#a76b45': 'accent', '#8d5636': 'accent', '#b08968': 'accent', '#af865c': 'accent', '#b7864a': 'accent', '#a8793d': 'accent', '#6b8060': 'green', '#638267': 'green', '#527a62': 'green', '#42664f': 'green', '#a84e43': 'red', '#963d34': 'red', '#c36664': 'red', '#596b59': 'muted', '#75675b': 'muted', '#483d34': 'ink'
@@ -37,16 +57,18 @@ export const ThemedView = forwardRef<ComponentRef<typeof View>, ViewProps>(funct
 });
 
 export function AppScreen({ children, title, subtitle, themeId, scroll = true, right, contentStyle }: PropsWithChildren<{ title?: string; subtitle?: string; themeId?: ThemeId; scroll?: boolean; right?: ReactNode; contentStyle?: ViewStyle }>) {
-  const router = useRouter(); const segments = useSegments() as string[]; const theme = getTheme(themeId ?? 'warm'); const isTopTab = segments[0] === '(tabs)' && ['index', 'editor', 'planner', 'vocabulary', 'more'].includes(segments[1] ?? ''); const canShowBack = router.canGoBack() && !isTopTab;
+  const router = useRouter(); const segments = useSegments() as string[]; const theme = useNotebookTheme(themeId ?? 'warm'); const isTopTab = segments[0] === '(tabs)' && ['', 'index', 'editor', 'planner', 'vocabulary', 'more'].includes(segments[1] ?? ''); const canShowBack = useCanGoBack() && !isTopTab;
   const body = <View style={[styles.content, contentStyle]}>{children}</View>;
   const appearance = useAppAppearance(); const pageColor = themeId ? theme.page : appearance.palette.background; const inkColor = themeId ? theme.ink : appearance.palette.ink; const mutedColor = themeId ? theme.muted : appearance.palette.muted;
-  return <SafeAreaView style={[styles.safe, { backgroundColor: pageColor }]} edges={['top', 'left', 'right']}>
+  return <SafeAreaView style={[styles.safe, { backgroundColor: appearance.palette.background }]} edges={segments[0] === '(tabs)' ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']}>
+    <View style={[styles.safe, { backgroundColor: pageColor }]}>
     {(title || right) && <View style={[styles.header, { backgroundColor: pageColor }]}>
       {canShowBack ? <TouchableOpacity onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Артқа" hitSlop={8}><ArrowLeft size={21} color={inkColor} /></TouchableOpacity> : <View style={styles.back}><Text style={[styles.brandSmall, { color: appearance.palette.accent }]}>L</Text></View>}
       <View style={styles.headerText}><Text style={[styles.headerTitle, { color: inkColor }]}>{title ?? 'LUMI'}</Text>{subtitle ? <Text style={[styles.headerSubtitle, { color: mutedColor }]}>{subtitle}</Text> : null}</View>
       {right ?? <View style={{ width: 34 }} />}
     </View>}
     {scroll ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll}>{body}</ScrollView> : body}
+    </View>
   </SafeAreaView>;
 }
 
@@ -58,8 +80,8 @@ export function Card({ children, style, color }: PropsWithChildren<{ style?: Sty
 
 export function PrimaryButton({ title, onPress, icon, disabled, secondary, style }: { title: string; onPress: () => void; icon?: ReactNode; disabled?: boolean; secondary?: boolean; style?: ViewStyle }) {
   const { palette } = useAppAppearance();
-  return <TouchableOpacity accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.button, { backgroundColor: secondary ? palette.accentSoft : palette.ink }, secondary ? styles.buttonSecondary : null, disabled ? { opacity: 0.5 } : null, style]}>
-    {icon}{<Text style={[styles.buttonText, secondary ? { color: palette.ink } : null]}>{title}</Text>}
+  return <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress} style={[styles.button, style, { backgroundColor: disabled ? palette.disabledBackground : secondary ? palette.accentSurface : palette.selectedBackground, borderWidth: secondary ? 1 : 0, borderColor: palette.border }]}>
+    {icon}<Text style={[styles.buttonText, { color: disabled ? palette.disabledText : secondary ? palette.ink : palette.selectedText }]}>{title}</Text>
   </TouchableOpacity>;
 }
 

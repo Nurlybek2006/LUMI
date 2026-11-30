@@ -1,15 +1,12 @@
 export function shouldCommitPageTurn(translationX: number, velocityX: number, width: number): boolean {
-  'worklet';
   return Math.abs(translationX) >= Math.max(64, width * 0.18) || Math.abs(velocityX) > 850;
 }
 
 export function nextPageIndex(index: number, direction: -1 | 1, pageCount: number): number {
-  'worklet';
   return clampPageIndex(index + direction, pageCount);
 }
 
 export function clampPageIndex(index: number, pageCount: number): number {
-  'worklet';
   if (!Number.isFinite(index) || !Number.isFinite(pageCount) || pageCount <= 0) return 0;
   return Math.max(0, Math.min(Math.max(0, Math.floor(pageCount) - 1), Math.floor(index)));
 }
@@ -33,85 +30,46 @@ export function resolvePageIndex(saved: string | null, pages: readonly { entryId
   return clampPageIndex(candidate, pages.length);
 }
 
-export type PageCurlMesh = {
-  points: { x: number; y: number }[];
-  textures: { x: number; y: number }[];
-  frontColors: string[];
-  backColors: string[];
-  frontIndices: number[];
-  backIndices: number[];
-};
+export type PageAnimation = 'realistic' | 'smooth' | 'slide' | 'none';
+export type TurnDirection = -1 | 1;
 
-function shadeHex(color: string, amount: number): string {
-  'worklet';
-  const hex = color.replace('#', '');
-  if (hex.length !== 6) return color;
-  const factor = Math.max(0, Math.min(1, 1 - amount));
-  const channel = (start: number) => Math.round(parseInt(hex.slice(start, start + 2), 16) * factor).toString(16).padStart(2, '0');
-  return `#${channel(0)}${channel(2)}${channel(4)}`;
+export function effectivePageAnimation(setting: string | null, reduceMotion: boolean): PageAnimation {
+  if (reduceMotion || setting === 'none') return 'none';
+  return setting === 'realistic' || setting === 'slide' ? setting : 'smooth';
 }
 
-/** Builds a textured, UI-thread-friendly cylindrical paper fold mesh. */
-export function buildPageCurlMesh(
-  width: number,
-  height: number,
-  progress: number,
-  direction: -1 | 1,
-  touchY: number,
-  paperColor: string,
-  columns = 24,
-  rows = 18
-): PageCurlMesh {
-  'worklet';
-  const w = Math.max(1, width);
-  const h = Math.max(1, height);
-  const amount = Math.max(0, Math.min(1, progress));
-  const points: { x: number; y: number }[] = [];
-  const textures: { x: number; y: number }[] = [];
-  const angles: number[] = [];
-  const crease = direction === 1 ? w * (1 - amount) : w * amount;
-  const remaining = Math.max(1, direction === 1 ? w - crease : crease);
-  const maxAngle = amount * Math.PI;
-  const radius = remaining / Math.max(0.001, maxAngle);
+export function swipeDirection(dx: number, dy: number, vx: number, width: number): TurnDirection | null {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || width <= 0) return null;
+  if (Math.abs(dx) < Math.max(22, 1.6 * Math.abs(dy))) return null;
+  if (!shouldCommitPageTurn(dx, dx * vx > 0 ? vx : 0, width)) return null;
+  return dx < 0 ? 1 : -1;
+}
 
-  for (let row = 0; row <= rows; row += 1) {
-    const sourceY = (row / rows) * h;
-    for (let column = 0; column <= columns; column += 1) {
-      const sourceX = (column / columns) * w;
-      let angle = 0;
-      let x = sourceX;
-      if (amount > 0 && (direction === 1 ? sourceX >= crease : sourceX <= crease)) {
-        const distance = direction === 1 ? sourceX - crease : crease - sourceX;
-        const t = Math.max(0, Math.min(1, distance / remaining));
-        angle = t * maxAngle;
-        const projected = radius * Math.sin(angle);
-        x = direction === 1 ? crease + projected : crease - projected;
-      }
-      const bend = Math.sin(angle) * amount * 0.18;
-      const y = sourceY + bend * (touchY - h / 2) * (sourceX / w);
-      points.push({ x, y });
-      textures.push({ x: sourceX, y: sourceY });
-      angles.push(angle);
-    }
+// An obsolete animation completion must never release or commit a later turn.
+export class PageTurnGate {
+  private generation = 0;
+  private busy = false;
+  begin(index: number, direction: TurnDirection, count: number) {
+    const target = nextPageIndex(index, direction, count);
+    if (this.busy || target === index || count < 2) return null;
+    this.busy = true;
+    return { ticket: ++this.generation, target };
   }
+  owns(ticket: number) { return this.busy && ticket === this.generation; }
+  cancel() { this.busy = false; this.generation++; }
+}
 
-  const frontIndices: number[] = [];
-  const backIndices: number[] = [];
-  const stride = columns + 1;
-  for (let row = 0; row < rows; row += 1) {
-    for (let column = 0; column < columns; column += 1) {
-      const topLeft = row * stride + column;
-      const topRight = topLeft + 1;
-      const bottomLeft = topLeft + stride;
-      const bottomRight = bottomLeft + 1;
-      const centerAngle = (angles[topLeft]! + angles[topRight]! + angles[bottomLeft]! + angles[bottomRight]!) / 4;
-      const target = centerAngle <= Math.PI / 2 ? frontIndices : backIndices;
-      target.push(topLeft, topRight, bottomLeft, topRight, bottomRight, bottomLeft);
+export function resolveNotebookPageIndex(saved: string | null, pages: readonly { id: string }[], requestedId?: string) {
+  const requested = pages.findIndex(page => page.id === requestedId);
+  if (requested >= 0) return requested;
+  try {
+    const value: unknown = JSON.parse(saved ?? '0');
+    if (typeof value === 'number') return clampPageIndex(value, pages.length);
+    if (value && typeof value === 'object' && 'pageId' in value) {
+      const index = pages.findIndex(page => page.id === value.pageId);
+      if (index >= 0) return index;
+      if ('index' in value && typeof value.index === 'number') return clampPageIndex(value.index, pages.length);
     }
-  }
-
-  const foldShadow = textures.map((texture) => Math.exp(-Math.abs(texture.x - crease) / Math.max(1, w * 0.035)) * amount * 0.34);
-  const frontColors = angles.map((angle, index) => shadeHex('#FFFFFF', 0.06 + Math.sin(angle) * 0.16 + foldShadow[index]!));
-  const backColors = angles.map((angle, index) => shadeHex(paperColor, 0.1 + Math.sin(angle) * 0.18 + foldShadow[index]!));
-  return { points, textures, frontColors, backColors, frontIndices, backIndices };
+  } catch { /* A legacy or damaged bookmark can be ignored. */ }
+  return 0;
 }

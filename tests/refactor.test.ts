@@ -79,7 +79,7 @@ test('full database initialization seeds typed notebooks and keeps FTS search ac
   } as unknown as Parameters<typeof migrateDatabase>[0];
   try {
     await migrateDatabase(adapter);
-    assert.equal(raw.prepare("SELECT type FROM notebooks WHERE id='diary'").get()?.type, 'journal');
+    assert.equal(raw.prepare("SELECT COUNT(*) AS count FROM notebooks WHERE id='diary'").get()?.count, 0);
     assert.equal(raw.prepare("SELECT type FROM notebooks WHERE id='programming'").get()?.type, 'general');
     assert.equal(raw.prepare("SELECT value FROM app_settings WHERE key='fts5_available'").get()?.value, 'true');
     raw.prepare('INSERT INTO notebook_pages(id,notebook_id,title,content,blocks_json,sort_order,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').run('fts-page', 'programming', 'Search page', 'Unique Moonstone phrase', '[]', 0, stamp, stamp);
@@ -95,6 +95,40 @@ test('full database initialization seeds typed notebooks and keeps FTS search ac
     const wordHits = await searchAll(searchAdapter, 'moonstone search phrase');
     assert.ok(wordHits.some((hit) => hit.kind === 'word' && hit.id === 'fts-word' && hit.notebookId === 'vocabulary'));
   } finally { raw.close(); }
+});
+
+test('default diary migration removes only the untouched seeded diary', () => {
+  const createLegacyDatabase = () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('PRAGMA foreign_keys=ON');
+    for (const migration of migrations.slice(0, 5)) db.exec(migration.sql);
+    db.prepare("INSERT INTO app_settings(key,value) VALUES('defaults_seeded','true')").run();
+    db.prepare('INSERT INTO notebooks(id,title,icon,theme_id,sort_order,created_at,updated_at,type) VALUES(?,?,?,?,?,?,?,?)')
+      .run('diary', 'Менің күнделігім', 'book-heart', 'classic', 0, stamp, stamp, 'journal');
+    return db;
+  };
+
+  const emptySeeded = createLegacyDatabase();
+  try {
+    emptySeeded.exec(migrations[5]!.sql);
+    assert.equal(emptySeeded.prepare("SELECT COUNT(*) AS count FROM notebooks WHERE id='diary'").get()?.count, 0);
+  } finally { emptySeeded.close(); }
+
+  const custom = createLegacyDatabase();
+  try {
+    custom.prepare("UPDATE notebooks SET id='user-created' WHERE id='diary'").run();
+    custom.exec(migrations[5]!.sql);
+    custom.exec(migrations[5]!.sql);
+    assert.equal(custom.prepare("SELECT title FROM notebooks WHERE id='user-created'").get()?.title, 'Менің күнделігім');
+  } finally { custom.close(); }
+
+  const contentSeeded = createLegacyDatabase();
+  try {
+    contentSeeded.prepare('INSERT INTO entries(id,notebook_id,entry_date,title,content,blocks_json,tags_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
+      .run('user-entry', 'diary', '2025-01-02', 'Жеке жазба', 'Мазмұн', '[]', '[]', stamp, stamp);
+    contentSeeded.exec(migrations[5]!.sql);
+    assert.equal(contentSeeded.prepare("SELECT COUNT(*) AS count FROM notebooks WHERE id='diary'").get()?.count, 1);
+  } finally { contentSeeded.close(); }
 });
 
 test('substring search finds partial, internal, multilingual and Kazakh Cyrillic matches without treating LIKE markers as wildcards', async () => {

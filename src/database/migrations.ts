@@ -117,11 +117,22 @@ export const migrations: { version: number; sql: string }[] = [
   ` },
   { version: 5, sql: `
     ALTER TABLE vocabulary_entries ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]';
+  ` },
+  { version: 6, sql: `
+    DELETE FROM notebooks
+    WHERE id='diary' AND title='Менің күнделігім' AND type='journal'
+      AND icon='book-heart' AND theme_id='classic' AND sort_order=0 AND updated_at=created_at
+      AND EXISTS(SELECT 1 FROM app_settings WHERE key='defaults_seeded' AND value='true')
+      AND NOT EXISTS(SELECT 1 FROM entries WHERE notebook_id='diary')
+      AND NOT EXISTS(SELECT 1 FROM notebook_pages WHERE notebook_id='diary')
+      AND NOT EXISTS(SELECT 1 FROM tasks WHERE notebook_id='diary')
+      AND NOT EXISTS(SELECT 1 FROM vocabulary_entries WHERE notebook_id='diary')
+      AND NOT EXISTS(SELECT 1 FROM vocabulary_notebook_languages WHERE notebook_id='diary');
   ` }
 ];
 
 const defaultNotebooks = [
-  ['diary', 'Менің күнделігім', 'book-heart', 'classic', 'journal'], ['plans', 'Жоспарларым', 'calendar-days', 'winter', 'planner'],
+  ['plans', 'Жоспарларым', 'calendar-days', 'winter', 'planner'],
   ['vocabulary', 'Сөздік', 'languages', 'creative', 'vocabulary'], ['ideas', 'Идеялар', 'lightbulb', 'warm', 'general'],
   ['programming', 'Бағдарламалау', 'code-2', 'midnight', 'general']
 ] as const;

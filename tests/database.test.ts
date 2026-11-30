@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import { readCalendarActivity } from '../src/database/calendarActivity.ts';
 import { migrations } from '../src/database/migrations.ts';
 import { addLocalDays, nextReview } from '../src/utils/core.ts';
 
@@ -46,7 +47,7 @@ test('task completion and vocabulary review history persist in SQLite', () => {
   } finally { db.close(); }
 });
 
-test('calendar range queries return only real SQLite journal entries and scheduled/completed tasks for selected dates', () => {
+test('calendar range queries return only real SQLite journal entries and scheduled/completed tasks for selected dates', async () => {
   const db = freshDb();
   try {
     const now = '2024-02-29T12:00:00.000Z';
@@ -54,10 +55,17 @@ test('calendar range queries return only real SQLite journal entries and schedul
     db.prepare('INSERT INTO entries(id,notebook_id,entry_date,title,content,blocks_json,tags_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run('calendar-entry', 'calendar-diary', '2024-02-29', 'Жазба', 'Мәтін', '[]', '[]', now, now);
     db.prepare('INSERT INTO tasks(id,task_date,title,completed,due_time,sort_order,created_at) VALUES(?,?,?,?,?,?,?)').run('calendar-open-task', '2024-02-29', 'Оқу', 0, '09:30', 0, now);
     db.prepare('INSERT INTO tasks(id,task_date,title,completed,due_time,sort_order,created_at) VALUES(?,?,?,?,?,?,?)').run('calendar-done-task', '2024-03-01', 'Жазу', 1, null, 0, now);
-    const entries = db.prepare('SELECT id,entry_date,title,notebook_id FROM entries WHERE entry_date BETWEEN ? AND ? ORDER BY entry_date,updated_at DESC').all('2024-02-26', '2024-03-03');
-    const tasks = db.prepare('SELECT id,task_date,title,completed,due_time,notebook_id FROM tasks WHERE task_date BETWEEN ? AND ? ORDER BY task_date,sort_order,created_at').all('2024-02-26', '2024-03-03');
-    assert.deepEqual(entries.map((row) => [row.id, row.entry_date, row.notebook_id]), [['calendar-entry', '2024-02-29', 'calendar-diary']]);
-    assert.deepEqual(tasks.map((row) => [row.id, row.task_date, row.completed]), [['calendar-open-task', '2024-02-29', 0], ['calendar-done-task', '2024-03-01', 1]]);
-    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE task_date=? AND completed=1').get('2024-02-29')?.count, 0);
+    const adapter = {
+      async getAllAsync<T>(sql: string, ...params: string[]) { return db.prepare(sql).all(...params) as T[]; }
+    } as Parameters<typeof readCalendarActivity>[0];
+    const week = await readCalendarActivity(adapter, '2024-02-26', '2024-03-03');
+    assert.equal(week['2024-02-29']?.entries[0]?.notebook_id, 'calendar-diary');
+    assert.equal(week['2024-02-29']?.tasks[0]?.due_time, '09:30');
+    assert.equal(week['2024-03-01']?.tasks[0]?.completed, 1);
+    db.prepare('UPDATE tasks SET task_date=?,completed=1 WHERE id=?').run('2024-03-01', 'calendar-open-task');
+    db.prepare('DELETE FROM tasks WHERE id=?').run('calendar-done-task');
+    const march = await readCalendarActivity(adapter, '2024-03-01', '2024-03-31');
+    assert.deepEqual(Object.keys(march), ['2024-03-01']);
+    assert.deepEqual(march['2024-03-01']?.tasks.map(row => [row.id, row.completed]), [['calendar-open-task', 1]]);
   } finally { db.close(); }
 });

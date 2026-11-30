@@ -2,6 +2,11 @@ import { addLocalDays, localDate } from './core.ts';
 
 export type CalendarMode = 'week' | 'month';
 
+export function isLocalDateKey(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value)
+    && localDate(new Date(`${value}T12:00:00`)) === value;
+}
+
 export function shiftMonth(monthKey: string, delta: number): string {
   const [year, month] = monthKey.split('-').map(Number);
   const date = new Date(year ?? 2000, (month ?? 1) - 1 + delta, 1, 12);
@@ -28,7 +33,12 @@ export function visibleCalendarDates(mode: CalendarMode, selectedDate: string, m
 }
 
 export function moveCalendarSelection(selectedDate: string, mode: CalendarMode, delta: -1 | 1): string {
-  return addLocalDays(selectedDate, delta * (mode === 'week' ? 7 : 1));
+  if (mode === 'week') return addLocalDays(selectedDate, delta * 7);
+  const month = shiftMonth(selectedDate.slice(0, 7), delta);
+  const lastDay = new Date(`${month}-01T12:00:00`);
+  lastDay.setMonth(lastDay.getMonth() + 1, 0);
+  const day = Math.min(Number(selectedDate.slice(-2)), lastDay.getDate());
+  return `${month}-${String(day).padStart(2, '0')}`;
 }
 
 export function currentMonthKey(): string { return localDate().slice(0, 7); }

@@ -6,7 +6,7 @@ import { isExternalActivityActive, withExternalActivity } from '../src/services/
 import { DEFAULT_AUTO_LOCK_MINUTES, shouldAutoLockAfterBackground } from '../src/services/lockPolicy.ts';
 import { normalizeVocabularyTranslations } from '../src/utils/vocabulary.ts';
 import { contrastRatio, paletteFor, resolveAppearance } from '../src/services/appearance.ts';
-import { buildPageCurlMesh, clampPageIndex, nextPageIndex, resolvePageIndex, shouldCommitPageTurn } from '../src/utils/pageTurn.ts';
+import { PageTurnGate, clampPageIndex, effectivePageAnimation, nextPageIndex, resolveNotebookPageIndex, resolvePageIndex, shouldCommitPageTurn, swipeDirection } from '../src/utils/pageTurn.ts';
 import { monthGrid, moveCalendarSelection, shiftMonth, visibleCalendarDates, weekStart } from '../src/utils/calendar.ts';
 
 const file = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -35,7 +35,7 @@ test('calendar date helpers cover week starts, leap months, month boundaries and
   assert.equal(shiftMonth('2025-01', -1), '2024-12');
   assert.deepEqual(visibleCalendarDates('week', '2024-02-29', '2024-02'), ['2024-02-26', '2024-02-27', '2024-02-28', '2024-02-29', '2024-03-01', '2024-03-02', '2024-03-03']);
   assert.equal(moveCalendarSelection('2024-02-29', 'week', 1), '2024-03-07');
-  assert.equal(moveCalendarSelection('2024-02-29', 'month', 1), '2024-03-01');
+  assert.equal(moveCalendarSelection('2024-02-29', 'month', 1), '2024-03-29');
 });
 
 test('page gestures commit at progress or velocity thresholds and clamp the page index', () => {
@@ -71,65 +71,76 @@ test('page gestures commit at progress or velocity thresholds and clamp the page
   assert.equal(resolvePageIndex('not-json', pages), 0);
   assert.equal(resolvePageIndex('{"entryId":"entry-b","segment":1}', pages, '2025-04-01'), 0);
   assert.equal(resolvePageIndex('1', []), 0);
+  assert.equal(swipeDirection(-90, 8, -900, 400), 1);
+  assert.equal(swipeDirection(90, 8, 900, 400), -1);
+  assert.equal(swipeDirection(90, 100, 900, 400), null);
+  assert.equal(effectivePageAnimation('realistic', false), 'realistic');
+  assert.equal(effectivePageAnimation('realistic', true), 'none');
+  const gate = new PageTurnGate();
+  const first = gate.begin(0, 1, 3);
+  assert.deepEqual(first, { ticket: 1, target: 1 });
+  assert.equal(gate.begin(1, 1, 3), null);
+  assert.equal(gate.owns(first?.ticket ?? 0), true);
+  gate.cancel();
+  assert.equal(gate.owns(first?.ticket ?? 0), false);
 });
 
-test('reader cancels native animations when a gesture is cancelled, mode changes or the screen unmounts', () => {
+test('general bookmarks follow the same page across reorder, deletion, and old numeric settings', () => {
+  const pages = [{ id: 'c' }, { id: 'a' }, { id: 'b' }];
+  const saved = JSON.stringify({ pageId: 'b', index: 0 });
+  assert.equal(resolveNotebookPageIndex(saved, pages), 2);
+  assert.equal(resolveNotebookPageIndex(saved, pages, 'a'), 1);
+  assert.equal(resolveNotebookPageIndex(saved, pages.slice(0, 2)), 0);
+  assert.equal(resolveNotebookPageIndex('8', pages), 2);
+  assert.equal(resolveNotebookPageIndex(saved, []), 0);
+});
+
+test('reconfiguring a reader invalidates an in-flight completion and restores the remaining page', () => {
+  const gate = new PageTurnGate();
+  const before = gate.begin(1, 1, 3)!;
+  gate.cancel();
+  const pages = [{ id: 'first' }, { id: 'selected' }];
+  const index = resolveNotebookPageIndex('{"pageId":"selected","index":1}', pages);
+  assert.equal(index, 1);
+  assert.equal(gate.begin(index, 1, pages.length), null);
+  const after = gate.begin(index, -1, pages.length)!;
+  assert.equal(gate.owns(before.ticket), false);
+  assert.equal(gate.owns(after.ticket), true);
+  assert.equal(after.target, 0);
+});
+
+test('shared pager is the active reader path and owns cancellation, mode changes and arrows', () => {
   const reader = file('app/notebook/[id].tsx');
-  assert.match(reader, /\.onFinalize\(\(_event, success\)/u);
-  assert.match(reader, /if \(success \|\| validGesture\.value !== 1\) return/u);
-  assert.match(reader, /cancelAnimation\(translate\); cancelAnimation\(shade\); cancelAnimation\(curlProgress\)/u);
-  assert.match(reader, /clampPageIndex\(pageIndex, pages\.length\)/u);
+  const pager = file('src/components/book/BookPager.tsx');
+  assert.match(reader, /<BookPager index=\{safePageIndex\}/u);
+  assert.match(reader, /<BookPager index=\{index\}/u);
+  assert.match(pager, /gate\.cancel\(\)/u);
+  assert.match(pager, /cancelAnimation\(progress\)/u);
+  assert.match(pager, /accessibilityLabel=\{step < 0 \? 'Алдыңғы бет' : 'Келесі бет'\}/u);
+  assert.match(pager, /activeOffsetX\(\[-22, 22\]\)\.failOffsetY\(\[-13, 13\]\)/u);
+  assert.match(pager, /if \(resolved \|\| !gate\.owns\(next\.ticket\)\) \{ image\?\.dispose\(\)/u);
   assert.match(reader, /resolvePageIndex\(rememberedPage/u);
-  assert.match(reader, /makeImageFromView/u);
-  assert.match(reader, /fallback/u);
 });
 
-test('page-turn UI worklets only call workletized calculations and schedule ordinary JS on the RN runtime', () => {
-  const reader = file('app/notebook/[id].tsx');
-  const pageTurn = file('src/utils/pageTurn.ts');
-  assert.match(pageTurn, /function shouldCommitPageTurn\([^)]*\): boolean \{\s*'worklet';/u);
-  assert.match(pageTurn, /function nextPageIndex\([^)]*\): number \{\s*'worklet';/u);
-  assert.match(pageTurn, /function clampPageIndex\([^)]*\): number \{\s*'worklet';/u);
-  assert.match(reader, /import \{ scheduleOnRN \} from 'react-native-worklets'/u);
-  assert.doesNotMatch(reader, /runOnJS/u);
-  const panCallbacks = reader.slice(reader.indexOf('const pan = Gesture.Pan()'), reader.indexOf('const pageStyle = useAnimatedStyle'));
-  for (const callback of ['onStart', 'onUpdate', 'onEnd', 'onFinalize']) assert.ok(panCallbacks.includes(`.${callback}(`), `gesture is missing ${callback}`);
-  assert.match(panCallbacks, /scheduleOnRN\(prepareCurl/u);
-  assert.match(panCallbacks, /scheduleOnRN\(commitCurl/u);
-  assert.match(panCallbacks, /scheduleOnRN\(clearCurl/u);
-  assert.match(reader, /curlRequest\.value === 0/u);
+test('pager keeps JavaScript navigation off the UI runtime and schedules only completion on RN', () => {
+  const pager = file('src/components/book/BookPager.tsx');
+  assert.match(pager, /Gesture\.Pan\(\)\.runOnJS\(true\)/u);
+  assert.match(pager, /scheduleOnRN\(commit, ticket, target\)/u);
+  assert.doesNotMatch(pager, /runOnJS\(commit/u);
 });
 
 test('calendar route links retain the requested date and open actual planner and journal destinations', () => {
-  const calendar = file('app/(tabs)/calendar.tsx');
+  const calendar = file('app/calendar.tsx');
   const journal = file('app/(tabs)/journal.tsx');
   const planner = file('app/(tabs)/planner.tsx');
-  assert.match(calendar, /pathname: '\/\(tabs\)\/planner', params: \{ date: selected/u);
-  assert.match(calendar, /pathname: '\/\(tabs\)\/journal', params: \{ date: selected/u);
-  assert.match(calendar, /SELECT id,entry_date,title,notebook_id FROM entries/u);
-  assert.match(calendar, /task_date BETWEEN \? AND \?/u);
-  assert.match(journal, /pathname: '\/\(tabs\)\/calendar', params: \{ date \}/u);
-  assert.match(planner, /router\.push\('\/\(tabs\)\/calendar'\)/u);
+  const activity = file('src/database/calendarActivity.ts');
+  assert.match(calendar, /pathname: '\/planner-day', params: \{ date: selected/u);
+  assert.match(calendar, /pathname: '\/journal-day', params: \{ date: selected/u);
+  assert.match(activity, /SELECT id,entry_date,title,notebook_id FROM entries/u);
+  assert.match(activity, /task_date BETWEEN \? AND \?/u);
+  assert.match(journal, /pathname: '\/calendar', params: \{ date \}/u);
+  assert.match(planner, /pathname: '\/calendar'/u);
   assert.match(planner, /openAddOnMount/);
-});
-
-test('Skia page-curl mesh keeps the page flat at rest and builds shaded front and backside meshes while turning both ways', () => {
-  const rest = buildPageCurlMesh(240, 360, 0, 1, 180, '#FBF4E8', 12, 8);
-  assert.equal(rest.points.length, 13 * 9);
-  assert.deepEqual(rest.points[0], { x: 0, y: 0 });
-  assert.deepEqual(rest.points.at(-1), { x: 240, y: 360 });
-  assert.equal(rest.backIndices.length, 0);
-  assert.ok(rest.frontIndices.length > 0);
-
-  for (const direction of [-1, 1] as const) {
-    const mesh = buildPageCurlMesh(240, 360, 0.72, direction, 90, '#FBF4E8', 12, 8);
-    assert.ok(mesh.backIndices.length > 0);
-    assert.ok(mesh.frontIndices.length > 0);
-    assert.ok(mesh.points.some((point, index) => Math.abs(point.x - mesh.textures[index]!.x) > 1));
-    assert.ok([...mesh.frontIndices, ...mesh.backIndices].every((index) => index >= 0 && index < mesh.points.length));
-    assert.equal(mesh.frontColors.length, mesh.points.length);
-    assert.equal(mesh.backColors.length, mesh.points.length);
-  }
 });
 
 test('lock policy defaults to one minute and only locks after an eligible background interval', () => {
@@ -244,7 +255,7 @@ test('vocabulary notebook pages open the complete scrollable reader separately f
   assert.match(reader, /pageId: page\.id/u);
   assert.match(reader, /numberOfLines=\{3\}/u);
   assert.match(reader, /<ScrollView style=\{readerStyles\.generalPageScroll\}/u);
-  assert.match(reader, /active\.blocks\.map/u);
+  assert.match(reader, /page\.blocks\.map/u);
   assert.match(reader, /'Бетті өшіру'/u);
 });
 
