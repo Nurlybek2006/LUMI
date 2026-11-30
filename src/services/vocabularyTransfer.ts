@@ -1,3 +1,4 @@
+import { currentMessage as msg } from '../localization/useLanguage.ts';
 import type * as SQLite from 'expo-sqlite';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
@@ -36,25 +37,25 @@ export async function exportVocabulary(db: SQLite.SQLiteDatabase): Promise<void>
   const data: TransferDocument = { format: 'lumi-vocabulary', version: 1, exportedAt: new Date().toISOString(), words };
   const folder = new Directory(Paths.cache, 'exports'); folder.create({ intermediates: true, idempotent: true });
   const file = new File(folder, 'lumi-vocabulary.json'); await file.write(JSON.stringify(data, null, 2));
-  if (!file.exists) throw new Error('JSON экспорт файлы жасалмады.');
-  if (!(await Sharing.isAvailableAsync())) throw new Error('Файл бөлісу қолжетімсіз.');
-  await withExternalActivity(() => Sharing.shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'LUMI сөздігін экспорттау' }));
+  if (!file.exists) throw new Error(msg('exportJsonFailed'));
+  if (!(await Sharing.isAvailableAsync())) throw new Error(msg('noShare'));
+  await withExternalActivity(() => Sharing.shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: msg('exportWords') }));
 }
 
 export async function importVocabulary(db: SQLite.SQLiteDatabase): Promise<number> {
   const picked = await withExternalActivity(() => DocumentPicker.getDocumentAsync({ type: ['application/json', 'text/plain'], copyToCacheDirectory: true }));
   if (picked.canceled || !picked.assets[0]) return 0;
   let value: unknown;
-  try { value = JSON.parse(await new File(picked.assets[0].uri).text()); } catch { throw new Error('JSON файлы оқылмады.'); }
-  if (!value || typeof value !== 'object') throw new Error('Файл форматы жарамсыз.');
+  try { value = JSON.parse(await new File(picked.assets[0].uri).text()); } catch { throw new Error(msg('readJsonFailed')); }
+  if (!value || typeof value !== 'object') throw new Error(msg('invalidFile'));
   const data = value as Record<string, unknown>;
-  if (data.format !== 'lumi-vocabulary' || data.version !== 1 || !Array.isArray(data.words)) throw new Error('Бұл LUMI сөздік файлы емес.');
+  if (data.format !== 'lumi-vocabulary' || data.version !== 1 || !Array.isArray(data.words)) throw new Error(msg('invalidDictionary'));
   const valid = (data.words as unknown[]).filter((row): row is VocabularyWord => {
     if (!row || typeof row !== 'object') return false;
     const item = row as Record<string, unknown>;
     return typeof item.source === 'string' && typeof item.translation === 'string' && item.source.length <= 500 && item.translation.length <= 1000;
   });
-  if (valid.length !== data.words.length) throw new Error('Кейбір сөздерде міндетті атау немесе аударма жоқ.');
+  if (valid.length !== data.words.length) throw new Error(msg('missingWords'));
   for (const word of valid) {
     const notebook = word.notebookId ? await db.getFirstAsync<{ id: string }>("SELECT id FROM notebooks WHERE id=? AND type='vocabulary'", word.notebookId) : null;
     const translations = word.translations?.length ? word.translations.map(({ id, languageCode, value }) => ({ id, languageCode, value })) : [

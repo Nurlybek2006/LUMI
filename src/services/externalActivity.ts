@@ -14,3 +14,4 @@ export async function withExternalActivity<T>(operation: () => Promise<T>): Prom
 export function isExternalActivityActive(now = Date.now()): boolean {
   return activeOperations > 0 || now < foregroundGraceUntil;
 }
+export function isExternalActivityInProgress() { return activeOperations > 0; }

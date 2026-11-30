@@ -10,9 +10,9 @@ import { AppScreen, Card, PrimaryButton, useAppAppearance, usePaletteStyles } fr
 import { NewPin } from '@/components/PinPad';
 import { themes, themeIds } from '@/themes/registry';
 import type { ThemeId } from '@/types/models';
-import { setBiometricEnabled, setPin } from '@/services/security';
+import { hasPin, setBiometricEnabled, setPin } from '@/services/security';
 import * as LocalAuthentication from 'expo-local-authentication';
-import { writeSetting } from '@/database/settings';
+import { readSetting, writeSetting } from '@/database/settings';
 
 export default function OnboardingScreen() {
   const t = useTranslation();
@@ -30,6 +30,10 @@ export default function OnboardingScreen() {
     if (biometrics && !pin) { Alert.alert(msg('uiSetAPinFirst'), msg('uiBiometricsRequiresPinProtection')); return; }
     setSaving(true);
     try {
+      if (await hasPin() || await readSetting(db,'onboarding_complete') === 'true') {
+        router.replace('/(tabs)');
+        return;
+      }
       if (biometrics) {
         const [hardware, enrolled] = await Promise.all([LocalAuthentication.hasHardwareAsync(), LocalAuthentication.isEnrolledAsync()]);
         if (!hardware || !enrolled) { Alert.alert(msg('uiBiometricsUnavailable'), msg('uiSetUpFingerprintOrFaceRecognitionOn')); return; }

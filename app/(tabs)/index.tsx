@@ -1,4 +1,5 @@
-import { format, currentMessage as msg, useTranslation, useLanguage } from '@/localization/useLanguage';
+import { syncTaskReminders } from '@/services/notifications';
+import { noun, format, currentMessage as msg, useTranslation, useLanguage } from '@/localization/useLanguage';
 import { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
@@ -90,7 +91,7 @@ export default function LibraryScreen() {
       {!notebooks.length ? <TouchableOpacity onPress={openCreate} style={styles.emptyShelf}><BookOpen size={25} color={palette.accent} /><Text style={styles.emptyShelfTitle}>{msg('uiYourShelfIsEmpty')}</Text><Text style={styles.emptyShelfText}>{msg('uiCreateYourFirstNotebook')}</Text></TouchableOpacity> : null}
       {notebooks.map((book, index) => { const t = getTheme(book.themeId); const Icon = bookIcons[book.icon] ?? BookOpen; return <View key={book.id} style={styles.bookWrap}>
         <TouchableOpacity onPress={() => router.push({ pathname: '/notebook/[id]', params: { id: book.id } })} onLongPress={() => openManage(book)} accessibilityRole="button" accessibilityLabel={`${book.title}, ${t.name}`}>
-          <View style={[styles.book, { backgroundColor: t.cover }]}><View style={styles.bookSpine} /><Text style={styles.bookOrnament}>{t.ornament}</Text><Icon size={23} color="#F3DEB5" strokeWidth={1.4} /><Text style={[styles.bookTitle, { color: coverTextColor(t.cover) }]}>{book.title}</Text><Text style={[styles.bookSubtitle, { color: coverTextColor(t.cover) }]}>{book.type === 'general' ? msg('uiGeneralNotebook') : book.type === 'journal' ? translate('journal') : book.type === 'vocabulary' ? translate('vocabulary') : translate('planner')} · {pagesByNotebook[book.id] ?? 0} {" " + msg('uiPages')}</Text><View style={[styles.bookBottom, { backgroundColor: t.accent }]} /></View>
+          <View style={[styles.book, { backgroundColor: t.cover }]}><View style={styles.bookSpine} /><Text style={styles.bookOrnament}>{t.ornament}</Text><Icon size={23} color="#F3DEB5" strokeWidth={1.4} /><Text style={[styles.bookTitle, { color: coverTextColor(t.cover) }]}>{book.title}</Text><Text style={[styles.bookSubtitle, { color: coverTextColor(t.cover) }]}>{book.type === 'general' ? msg('uiGeneralNotebook') : book.type === 'journal' ? translate('journal') : book.type === 'vocabulary' ? translate('vocabulary') : translate('planner')} · {pagesByNotebook[book.id] ?? 0} {noun('pages',pagesByNotebook[book.id] ?? 0)}</Text><View style={[styles.bookBottom, { backgroundColor: t.accent }]} /></View>
         </TouchableOpacity>
         <View style={styles.bookActions}><TouchableOpacity style={styles.bookAction} onPress={() => void reorderNotebook(db, book.id, -1).then(refresh)} disabled={index === 0} accessibilityLabel={msg('uiMoveNotebookLeft')}><ChevronLeft size={16} color={index === 0 ? palette.disabledText : palette.muted} /></TouchableOpacity><TouchableOpacity style={styles.bookAction} onPress={() => openManage(book)} accessibilityLabel={msg('uiNotebookSettings')}><ChevronDown size={16} color={palette.muted} /></TouchableOpacity><TouchableOpacity style={styles.bookAction} onPress={() => void reorderNotebook(db, book.id, 1).then(refresh)} disabled={index === notebooks.length - 1} accessibilityLabel={msg('uiMoveNotebookRight')}><ChevronRight size={16} color={index === notebooks.length - 1 ? palette.disabledText : palette.muted} /></TouchableOpacity></View>
       </View>; })}
@@ -119,7 +120,7 @@ export default function LibraryScreen() {
       { label: msg('uiChooseATheme'), onPress: () => { setManageOpen(false); if (target) { setTheme(target.themeId); setModal('theme'); } } },
       { label: msg('uiDeleteNotebook'), destructive: true, onPress: () => { setManageOpen(false); setDeleteConfirm(true); } }
     ]} />
-    <LumiConfirmDialog visible={deleteConfirm} title={msg('uiDeleteThisNotebook')} message={msg('uiAllEntriesAndPagesInThisNotebook')} confirmLabel={msg('uiDeleteNotebook')} onClose={() => setDeleteConfirm(false)} onConfirm={() => { const book = target; setDeleteConfirm(false); if (book) void deleteNotebook(db, book.id).then(async () => { try { await pruneUnusedMedia(db); } catch { /* Дәптер өшірілді; медиа тазалау бөлек орындалады. */ } await refresh(); }); }} />
+    <LumiConfirmDialog visible={deleteConfirm} title={msg('uiDeleteThisNotebook')} message={msg('uiAllEntriesAndPagesInThisNotebook')} confirmLabel={msg('uiDeleteNotebook')} onClose={() => setDeleteConfirm(false)} onConfirm={() => { const book = target; setDeleteConfirm(false); if (book) void deleteNotebook(db, book.id).then(async () => { await syncTaskReminders(db).catch(() => {}); try { await pruneUnusedMedia(db); } catch { /* Дәптер өшірілді; медиа тазалау бөлек орындалады. */ } await refresh(); }); }} />
   </AppScreen>;
 }
 

@@ -1,3 +1,4 @@
+import { currentMessage as msg } from '../localization/useLanguage.ts';
 import type * as SQLite from 'expo-sqlite';
 import { randomUUID } from 'expo-crypto';
 import { localDate, longestStreak, wordCount, writingStreak } from '@/utils/core';
@@ -205,15 +206,15 @@ export async function saveWord(db: SQLite.SQLiteDatabase, input: Partial<Vocabul
     notes=excluded.notes,tags_json=excluded.tags_json,favorite=excluded.favorite,learned=excluded.learned,updated_at=excluded.updated_at`, wordId, input.notebookId ?? null,
     input.example ?? '', input.exampleTranslation ?? '', input.notes ?? '', JSON.stringify(input.tags ?? []), input.favorite ? 1 : 0, input.learned ? 1 : 0, input.repetitions ?? 0, input.nextReview ?? date, created, changed);
   const pair = input.translations?.length ? input.translations.map((item) => ({ languageCode: item.languageCode, value: item.value.trim() })).filter((item) => item.value) : [{ languageCode: input.sourceLanguage ?? 'en', value: input.source.trim() }, { languageCode: input.targetLanguage ?? 'kk', value: input.translation.trim() }];
-  if (new Set(pair.map((item) => item.languageCode)).size !== pair.length) throw new Error('Әр тіл бір рет қана көрсетілуі керек.');
+  if (new Set(pair.map((item) => item.languageCode)).size !== pair.length) throw new Error(msg('duplicateLanguage'));
   await db.runAsync('DELETE FROM vocabulary_translations WHERE entry_id=?', wordId);
   for (let index = 0; index < pair.length; index += 1) { const item = pair[index]!; await db.runAsync('INSERT INTO vocabulary_translations(id,entry_id,language_code,value,display_order) VALUES(?,?,?,?,?)', `${wordId}:legacy:${item.languageCode}`, wordId, item.languageCode, item.value, index); }
   });
 }
 export async function saveMultilingualWord(db: SQLite.SQLiteDatabase, input: { id?: string; notebookId?: string; translations: { id?: string; languageCode: string; value: string }[]; example?: string; exampleTranslation?: string; notes?: string; tags?: string[]; favorite?: boolean; learned?: boolean; repetitions?: number; nextReview?: string; createdAt?: string }): Promise<string> {
   const clean = input.translations.map((item) => ({ ...(item.id ? { id: item.id } : {}), languageCode: item.languageCode.trim().normalize('NFKC').toLowerCase(), value: item.value.trim() })).filter((item) => item.languageCode && item.value);
-  if (clean.length < 2) throw new Error('Кемінде екі тілдегі сөзді енгізіңіз.');
-  if (new Set(clean.map((item) => item.languageCode)).size !== clean.length) throw new Error('Әр тіл бір рет қана көрсетілуі керек.');
+  if (clean.length < 2) throw new Error(msg('twoWords'));
+  if (new Set(clean.map((item) => item.languageCode)).size !== clean.length) throw new Error(msg('duplicateLanguage'));
   const wordId = input.id ?? id(); const timestamp = now(); const date = localDate(); const first = clean[0]!; const second = clean[1]!;
   await db.withTransactionAsync(async () => {
     const existing = await db.getFirstAsync<{ example: string; example_translation: string; notes: string; favorite: number; learned: number; repetitions: number; next_review: string; created_at: string; notebook_id: string | null; tags_json: string }>(
@@ -257,7 +258,7 @@ export async function listVocabularyLanguages(db: SQLite.SQLiteDatabase, noteboo
 }
 export async function saveVocabularyLanguages(db: SQLite.SQLiteDatabase, notebookId: string, languages: string[]): Promise<void> {
   const values = [...new Set(languages.map((language) => language.trim().toLowerCase()).filter((language) => /^[a-z]{2,3}([_-][a-z0-9]{2,8})?$/u.test(language)))];
-  if (values.length < 2) throw new Error('Сөздікке кемінде екі тіл таңдаңыз.');
+  if (values.length < 2) throw new Error(msg('dictionaryLanguages'));
   await db.withTransactionAsync(async () => {
     await db.runAsync('DELETE FROM vocabulary_notebook_languages WHERE notebook_id=?', notebookId);
     for (let index = 0; index < values.length; index += 1) await db.runAsync('INSERT INTO vocabulary_notebook_languages(notebook_id,language_code,display_order) VALUES(?,?,?)', notebookId, values[index]!, index);

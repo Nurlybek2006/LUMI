@@ -1,5 +1,11 @@
 import type { Language } from './catalog.ts';
 const patterns = {
+  imageMissing:['Жазба суреті табылмады: {0}','Изображение записи не найдено: {0}','Entry image not found: {0}'],
+  integrity:['Файл бүтіндігі тексерілмеді: {0}','Файл не прошёл проверку целостности: {0}','File integrity check failed: {0}'],
+  imageNotBackedUp:['Сурет файлы сақтық көшірмеде жоқ: {0}','В копии отсутствует изображение: {0}','Image missing from backup: {0}'],
+  incompleteImage:['Сурет файлы толық жазылмады: {0}','Изображение записано не полностью: {0}','Incomplete image file: {0}'],
+  restoreImage:['Сурет файлы қалпына келмеді: {0}','Не удалось восстановить изображение: {0}','Could not restore image: {0}'],
+  columnCount:['{0} баған болуы керек, {1} берілді.','Ожидалось столбцов: {0}, получено: {1}.','Expected {0} columns, received {1}.'],
   reviewWords: ["{0} сөзді қайталау","Повторить слова ({0})","Review words ({0})"],
   readyWords: ["{0} сөз дайын","Готово к повторению: {0}","Ready for review: {0}"],
   saveError: ["Сақтау қатесі: {0}","Ошибка сохранения: {0}","Save error: {0}"],
@@ -35,4 +41,22 @@ export function formatMessage(language:Language,key:keyof typeof patterns,...val
     const value=values[Number(position)];
     return typeof value==='number' ? value.toLocaleString(language) : value ?? '';
   });
+}
+const nouns = {
+  tasks: ['тапсырма','задача','задачи','задач','task','tasks'],
+  entries: ['жазба','запись','записи','записей','entry','entries'],
+  pages: ['бет','страница','страницы','страниц','page','pages'],
+  words: ['сөз','слово','слова','слов','word','words'],
+  results: ['нәтиже','результат','результата','результатов','result','results'],
+  days: ['белсенді күн','активный день','активных дня','активных дней','active day','active days'],
+  seconds: ['секунд','секунда','секунды','секунд','second','seconds']
+} as const;
+export function countLabel(language:Language, key:keyof typeof nouns, count:number) {
+  const row = nouns[key];
+  if (language === 'kk') return row[0];
+  if (language === 'ru') {
+    const form = new Intl.PluralRules('ru').select(count);
+    return form === 'one' ? row[1] : form === 'few' ? row[2] : row[3];
+  }
+  return count === 1 ? row[4] : row[5];
 }

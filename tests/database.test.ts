@@ -69,3 +69,17 @@ test('calendar range queries return only real SQLite journal entries and schedul
     assert.deepEqual(march['2024-03-01']?.tasks.map(row => [row.id, row.completed]), [['calendar-open-task', 1]]);
   } finally { db.close(); }
 });
+test('reminder migration keeps existing times and copies no secrets or reminder opt-ins', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    for (const migration of migrations.filter(m => m.version < 7)) db.exec(migration.sql);
+    db.prepare("INSERT INTO tasks(id,task_date,title,due_time,created_at) VALUES(?,?,?,?,?)").run('old','2026-12-01','Existing task','00:00','2026-11-30');
+    db.exec(migrations.find(m => m.version===7)!.sql);
+    assert.equal(db.prepare("SELECT due_time FROM tasks WHERE id='old'").get()?.due_time,'00:00');
+    assert.equal(db.prepare("SELECT reminder_id FROM tasks WHERE id='old'").get()?.reminder_id,null);
+    db.prepare('UPDATE tasks SET due_time=?,reminder_id=? WHERE id=?').run('23:59','lumi-task-old','old');
+    assert.equal(db.prepare("SELECT due_time FROM tasks WHERE reminder_id='lumi-task-old'").get()?.due_time,'23:59');
+    db.prepare("UPDATE tasks SET completed=1 WHERE id='old'").run();
+    assert.equal(db.prepare('SELECT COUNT(*) AS total FROM tasks WHERE reminder_id IS NOT NULL AND completed=0').get()?.total,0);
+  } finally { db.close(); }
+});

@@ -1,3 +1,8 @@
+import { formatMessage } from '../src/localization/format.ts';
+import { interfaceLabels } from '../src/localization/interfaceLabels.ts';
+import { serviceLabels } from '../src/localization/serviceLabels.ts';
+import { createHash } from 'node:crypto';
+import { createPinCredentials } from '../src/services/pinCredentials.ts';
 import { reminderDate, parseTime, formatTime } from '../src/utils/taskTime.ts';
 import { planReminders } from '../src/utils/reminderPlan.ts';
 import { languages, translate, type Language } from '../src/localization/catalog.ts';
@@ -83,4 +88,59 @@ test('interface languages have translated navigation and an English fallback', (
   for (const code of Object.keys(languages) as Language[]) assert.ok(translate(code,'settings'));
   assert.equal(translate('fr','future'),translate('en','future'));
   assert.notEqual(translate('ru','future'),translate('en','future'));
+});
+test('legacy PIN upgrade requires the entire original PIN and preserves biometrics', async () => {
+  const digest = async (text:string) => createHash('sha256').update(text).digest('hex');
+  const records = new Map([['lumi.pin.salt','old'],['lumi.pin.hash',await digest('old:123456')],['lumi.biometric.enabled','true']]);
+  const store = {getItemAsync:async (k:string) => records.get(k) ?? null,setItemAsync:async(k:string,v:string)=>{records.set(k,v);},deleteItemAsync:async(k:string)=>{records.delete(k);}};
+  let now=1000;
+  const pin=createPinCredentials(store,()=> 'new-salt',digest,()=>now);
+  assert.equal(await pin.legacyPin(),true);
+  assert.equal((await pin.verifyPin('1234')).valid,false);
+  assert.equal((await pin.verifyPin('123456')).valid,true);
+  await assert.rejects(pin.setPin('123456'));
+  const failing = createPinCredentials({...store,setItemAsync:async () => {throw new Error('storage full');}},()=> 'unused',digest);
+  await assert.rejects(failing.setPin('9876'),/storage full/);
+  assert.equal(await pin.legacyPin(),true);
+  assert.equal((await pin.verifyPin('123456')).valid,true);
+  await pin.setPin('0042');
+  assert.equal(await pin.legacyPin(),false);
+  assert.equal(await pin.biometricEnabled(),true);
+  assert.equal(records.has('lumi.pin.hash'),false);
+  assert.ok(![...records.values()].some(v=>v.includes('0042')));
+  const failures=await Promise.all(Array.from({length:5},()=>pin.verifyPin('1111')));
+  assert.equal(failures[4]?.waitSeconds,30);
+  assert.equal((await pin.verifyPin('0042')).valid,false);
+  now+=30_000;
+  assert.equal((await pin.verifyPin('0042')).valid,true);
+  await pin.removePin();
+  assert.equal(await pin.hasPin(),false);
+  assert.equal(await pin.biometricEnabled(),false);
+  assert.equal((await pin.verifyPin('0042')).valid,false);
+});
+test('primary locales cover interface labels, service messages, and interpolated user text', () => {
+  for (const row of Object.values({...interfaceLabels,...serviceLabels})) {
+    for (const text of row) assert.ok(text.trim().length > 0);
+    assert.equal(row.length,3);
+  }
+  const title='{1} $& 📒';
+  for (const language of ['kk','ru','en','fr'] as const) {
+    assert.ok(formatMessage(language,'editTaskHint',title).includes(title));
+    assert.ok(formatMessage(language,'carryTasks',3,'2026-12-02').includes('2026-12-02'));
+  }
+});
+test('local reminders keep the wall-clock time when the device time zone changes', () => {
+  const saved = process.env.TZ;
+  try {
+    process.env.TZ = 'Asia/Almaty';
+    const before = reminderDate('2026-12-02','00:00')!;
+    process.env.TZ = 'Europe/Berlin';
+    const after = reminderDate('2026-12-02','00:00')!;
+    assert.equal(after.getHours(),0);
+    assert.notEqual(before.getTime(), after.getTime());
+    assert.equal(reminderDate('2026-03-29','02:30'),null);
+  } finally {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  }
 });

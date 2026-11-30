@@ -1,3 +1,4 @@
+import { serviceLabels } from './serviceLabels.ts';
 import { interfaceLabels } from './interfaceLabels.ts';
 import { kk } from './kk.ts';
 import { ru } from './ru.ts';
@@ -6,6 +7,7 @@ import { en } from './en.ts';
 export const languages = { kk:'Қазақша', ru:'Русский', en:'English', uz:'O‘zbekcha', ky:'Кыргызча', uk:'Українська', az:'Azərbaycanca', tg:'Тоҷикӣ', be:'Беларуская', hy:'Հայերեն', ka:'ქართული', tk:'Türkmençe', fr:'Français', es:'Español', pt:'Português', de:'Deutsch', tr:'Türkçe', 'zh-Hans':'简体中文' } as const;
 export type Language = keyof typeof languages;
 const labels = {
+  ...serviceLabels,
   ...interfaceLabels,
   shelf: ["Сөре","Полка","Shelf"],
   editor: ["Редактор","Редактор","Editor"],

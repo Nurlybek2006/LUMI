@@ -14,11 +14,11 @@ import { readSetting, writeSetting } from '@/database/settings';
 import { themes, themeIds } from '@/themes/registry';
 import type { ThemeId } from '@/types/models';
 import { PinPad, NewPin } from '@/components/PinPad';
-import { verifyPin, setPin, removePin, hasPin, setBiometricEnabled } from '@/services/security';
+import { legacyPin, verifyPin, setPin, removePin, hasPin, setBiometricEnabled } from '@/services/security';
 import { DEFAULT_AUTO_LOCK_MINUTES } from '@/services/lockPolicy';
 import { useSession } from '@/store/session';
 import { exportBackup, importBackup } from '@/services/backup';
-import { scheduleDailyReminder } from '@/services/notifications';
+import { scheduleDailyReminder, syncTaskReminders } from '@/services/notifications';
 import type { ReactNode } from 'react';
 import { LumiDialog } from '@/components/LumiModal';
 
@@ -38,6 +38,7 @@ export default function SettingsScreen() {
   const [reducedMotion, setReducedMotion] = useState(false);
   const [reminder, setReminder] = useState(false);
   const [pinModal, setPinModal] = useState(false);
+  const [isLegacy, setLegacy] = useState(false);
   const [changeAuth, setChangeAuth] = useState(false);
   const [storageSize, setStorageSize] = useState(0);
   const [working, setWorking] = useState(false);
@@ -47,6 +48,7 @@ export default function SettingsScreen() {
     const [pinConfigured, lockDelay, selectedTheme, motion, reminderOn, bioEnabled, animation] = await Promise.all([
       hasPin(), readSetting(db, 'auto_lock_minutes'), readSetting(db, 'default_theme'), readSetting(db, 'reduced_motion'), readSetting(db, 'local_reminder'), import('@/services/security').then((module) => module.biometricEnabled()), readSetting(db, 'page_animation')
     ]);
+    setLegacy(await legacyPin());
     setPinOn(pinConfigured); setAutoLock(lockDelay ?? String(DEFAULT_AUTO_LOCK_MINUTES)); setDefaultTheme((selectedTheme as ThemeId) || 'warm'); setReducedMotion(motion === 'true'); setReminder(reminderOn === 'true'); setBiometrics(bioEnabled); setPageAnimation(animation ?? 'smooth');
     const mediaDir = new Directory(Paths.document, 'media'); setStorageSize(mediaDir.size ?? 0);
   }, [db]);
@@ -54,7 +56,7 @@ export default function SettingsScreen() {
 
   const savePin = async (pin: string) => {
     setWorking(true);
-    try { await setPin(pin); setPinOn(true); setPinModal(false); useSession.getState().lock(); }
+    try { await setPin(pin); setPinOn(true); setLegacy(false); setPinModal(false); useSession.getState().lock(); }
     catch (error) { Alert.alert(msg('uiCouldNotSetPin'), error instanceof Error ? error.message : msg('uiTryAgain')); }
     finally { setWorking(false); }
   };
@@ -89,6 +91,7 @@ export default function SettingsScreen() {
     try {
       const result = await importBackup(db, (counts) => new Promise((resolve) => Alert.alert(msg('uiReplaceExistingData'), format('restoreWarning', counts.notebookCount, counts.entryCount), [{ text: msg('cancel'), style: 'cancel', onPress: () => resolve(false) }, { text: msg('uiReplace'), style: 'destructive', onPress: () => resolve(true) }])));
       if (result.cancelled) return;
+      await syncTaskReminders(db);
       await refresh(); Alert.alert(msg('uiRestoreComplete'), format('restoreResult', result.notebookCount, result.entryCount));
     } catch (error) { Alert.alert(msg('uiCouldNotReadBackup'), error instanceof Error ? error.message : msg('uiInvalidFileFormatOrDamagedBackup')); }
     finally { setWorking(false); }
@@ -121,7 +124,7 @@ export default function SettingsScreen() {
     <Text style={styles.about}>{msg('uiLumi100OfflineJournalAnd')}</Text>
 
     {pinModal && <LumiDialog visible title={msg('uiSetAPersonalPin')} onClose={() => setPinModal(false)}><NewPin onSave={savePin} /></LumiDialog>}
-    {(removePinConfirm || changeAuth) && <LumiDialog visible title={t('currentPin')} onClose={() => {setRemovePinConfirm(false);setChangeAuth(false);}}><PinPad legacy onSubmit={async value => {
+    {(removePinConfirm || changeAuth) && <LumiDialog visible title={t('currentPin')} onClose={() => {setRemovePinConfirm(false);setChangeAuth(false);}}><PinPad legacy={isLegacy} onSubmit={async value => {
       const result = await verifyPin(value);
       if (!result.valid) { Alert.alert(msg('uiIncorrectPin'), result.waitSeconds ? String(result.waitSeconds)+" " + msg('uiSecondsRemaining') : msg('uiPleaseTryAgain')); return; }
       if (changeAuth) { setChangeAuth(false); setPinModal(true); }

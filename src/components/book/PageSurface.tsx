@@ -1,3 +1,4 @@
+import { useTranslation } from '@/localization/useLanguage';
 import { forwardRef } from 'react';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { HostInstance, StyleProp, TextStyle } from 'react-native';
@@ -9,6 +10,7 @@ import { mediaUri } from '@/services/media';
 type Props = { page: RenderedBookPage; pageNumber: number; themeId: ThemeId };
 
 export const PageSurface = forwardRef<HostInstance, Props>(function PageSurface({ page, pageNumber, themeId }, ref) {
+  const t = useTranslation();
   const theme = useNotebookTheme(themeId);
   return <View ref={ref} collapsable={false} style={[styles.page, { backgroundColor: theme.page, borderColor: theme.line }]}>
     <View style={[styles.marginLine, { backgroundColor: theme.accent }]} />
@@ -19,7 +21,7 @@ export const PageSurface = forwardRef<HostInstance, Props>(function PageSurface(
         ? <Image key={block.id} source={{ uri: mediaUri(block.uri) }} style={styles.readerImage} resizeMode="contain" />
         : <FormattedText key={block.id} content={block.type === 'list' ? `• ${block.text ?? ''}` : block.type === 'checklist' ? `${block.checked ? '☑' : '☐'} ${block.text ?? ''}` : block.text ?? ''} style={[styles.readerText, { color: theme.ink, fontFamily: theme.serif }, block.type === 'heading' ? styles.readerHeading : null, block.type === 'quote' ? [styles.readerQuote, { borderColor: theme.accent }] : null, block.type === 'code' ? styles.readerCode : null, block.type === 'list' ? styles.readerList : null, block.type === 'checklist' && block.checked ? { textDecorationLine: 'line-through', opacity: 0.6 } : null]} />)}
     </ScrollView>
-    {page.segmentCount > 1 ? <Text style={[styles.segmentHint, { color: theme.muted }]}>{page.segment + 1} / {page.segmentCount} • жалғасы келесі бетте</Text> : null}
+    {page.segmentCount > 1 ? <Text style={[styles.segmentHint, { color: theme.muted }]}>{page.segment + 1} / {page.segmentCount} {t('uiContinuedOnNextPage')}</Text> : null}
     <View style={[styles.pageFoot, { borderColor: theme.line }]}><Text style={[styles.footText, { color: theme.muted }]}>{page.entry.mood ?? '✧'}  •  {page.entry.tags.join('  ·  ')}</Text><Text style={[styles.footText, { color: theme.muted }]}>{pageNumber}</Text></View>
   </View>;
 });
