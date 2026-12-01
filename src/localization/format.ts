@@ -1,4 +1,4 @@
-import type { Language } from './catalog.ts';
+import { languages } from './catalog.ts';
 const patterns = {
   imageMissing:['Жазба суреті табылмады: {0}','Изображение записи не найдено: {0}','Entry image not found: {0}'],
   integrity:['Файл бүтіндігі тексерілмеді: {0}','Файл не прошёл проверку целостности: {0}','File integrity check failed: {0}'],
@@ -35,11 +35,17 @@ const patterns = {
   taskCount: ["{0} іс","Задач: {0}","Tasks: {0}"],
   tableRow: ["{0}, {1}-жол","{0}, строка {1}","{0}, row {1}"],
 } as const;
-export function formatMessage(language:Language,key:keyof typeof patterns,...values:(number|string)[]) {
+export function formatNumber(language: string | null | undefined, value: number): string {
+  const locale = language && Object.hasOwn(languages, language) ? language : 'en';
+  if (typeof Intl === 'undefined' || typeof Intl.NumberFormat !== 'function') return String(value);
+  return new Intl.NumberFormat(locale).format(value);
+}
+
+export function formatMessage(language: string | null | undefined, key:keyof typeof patterns,...values:(number|string)[]) {
   const text = patterns[key][language==='kk' ? 0 : language==='ru' ? 1 : 2];
   return text.replace(/\{(\d+)\}/g, (_,position:string) => {
     const value=values[Number(position)];
-    return typeof value==='number' ? value.toLocaleString(language) : value ?? '';
+    return typeof value==='number' ? formatNumber(language, value) : value ?? '';
   });
 }
 const nouns = {
@@ -51,12 +57,18 @@ const nouns = {
   days: ['белсенді күн','активный день','активных дня','активных дней','active day','active days'],
   seconds: ['секунд','секунда','секунды','секунд','second','seconds']
 } as const;
-export function countLabel(language:Language, key:keyof typeof nouns, count:number) {
+export function countLabel(language: string | null | undefined, key:keyof typeof nouns, count:number) {
   const row = nouns[key];
   if (language === 'kk') return row[0];
   if (language === 'ru') {
-    const form = new Intl.PluralRules('ru').select(count);
-    return form === 'one' ? row[1] : form === 'few' ? row[2] : row[3];
+    // These labels are for counts. Keep decimal values on the existing generic form.
+    if (!Number.isInteger(count)) return row[3];
+    const lastDigit = Math.abs(count) % 10;
+    const lastTwoDigits = Math.abs(count) % 100;
+    if (lastTwoDigits >= 11 && lastTwoDigits <= 14) return row[3];
+    if (lastDigit === 1) return row[1];
+    if (lastDigit >= 2 && lastDigit <= 4) return row[2];
+    return row[3];
   }
   return count === 1 ? row[4] : row[5];
 }

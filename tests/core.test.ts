@@ -1,9 +1,9 @@
-import { formatMessage } from '../src/localization/format.ts';
+import { countLabel, formatMessage, formatNumber } from '../src/localization/format.ts';
 import { interfaceLabels } from '../src/localization/interfaceLabels.ts';
 import { serviceLabels } from '../src/localization/serviceLabels.ts';
 import { createHash } from 'node:crypto';
 import { createPinCredentials } from '../src/services/pinCredentials.ts';
-import { reminderDate, parseTime, formatTime } from '../src/utils/taskTime.ts';
+import { reminderDate, reminderTiming, parseTime, formatTime } from '../src/utils/taskTime.ts';
 import { planReminders } from '../src/utils/reminderPlan.ts';
 import { languages, translate, type Language } from '../src/localization/catalog.ts';
 import test from 'node:test';
@@ -89,6 +89,38 @@ test('interface languages have translated navigation and an English fallback', (
   assert.equal(translate('fr','future'),translate('en','future'));
   assert.notEqual(translate('ru','future'),translate('en','future'));
 });
+
+test('count labels work when the runtime has no Intl.PluralRules', () => {
+  const original = Object.getOwnPropertyDescriptor(Intl, 'PluralRules')!;
+  Object.defineProperty(Intl, 'PluralRules', { ...original, value: undefined });
+  try {
+    const basicCounts = [0, 1, 2, 5];
+    assert.equal(typeof Intl.PluralRules, 'undefined');
+    assert.deepEqual(basicCounts.map(count => countLabel('kk', 'pages', count)), ['бет', 'бет', 'бет', 'бет']);
+    assert.deepEqual(basicCounts.map(count => countLabel('ru', 'pages', count)), ['страниц', 'страница', 'страницы', 'страниц']);
+    assert.deepEqual([11, 12, 14, 21, 22, 25, 1.5].map(count => countLabel('ru', 'pages', count)),
+      ['страниц', 'страниц', 'страниц', 'страница', 'страницы', 'страниц', 'страниц']);
+    for (const locale of ['en', 'fr', 'unsupported', null, undefined]) {
+      assert.deepEqual(basicCounts.map(count => countLabel(locale, 'pages', count)), ['pages', 'page', 'pages', 'pages']);
+    }
+  } finally {
+    Object.defineProperty(Intl, 'PluralRules', original);
+  }
+});
+
+test('number formatting uses supported locales and works without Intl.NumberFormat', () => {
+  assert.equal(formatNumber('fr', 1234.5), new Intl.NumberFormat('fr').format(1234.5));
+  assert.equal(formatNumber('invalid_locale', 1234.5), '1,234.5');
+  assert.equal(formatNumber(undefined, 1234.5), '1,234.5');
+  const original = Object.getOwnPropertyDescriptor(Intl, 'NumberFormat')!;
+  Object.defineProperty(Intl, 'NumberFormat', { ...original, value: undefined });
+  try {
+    assert.equal(formatNumber('ru', 1234.5), '1234.5');
+    assert.equal(formatMessage('ru', 'pageNumber', 12), 'Страница 12');
+  } finally {
+    Object.defineProperty(Intl, 'NumberFormat', original);
+  }
+});
 test('legacy PIN upgrade requires the entire original PIN and preserves biometrics', async () => {
   const digest = async (text:string) => createHash('sha256').update(text).digest('hex');
   const records = new Map([['lumi.pin.salt','old'],['lumi.pin.hash',await digest('old:123456')],['lumi.biometric.enabled','true']]);
@@ -143,4 +175,28 @@ test('local reminders keep the wall-clock time when the device time zone changes
     if (saved === undefined) delete process.env.TZ;
     else process.env.TZ = saved;
   }
+});
+test('an elapsed reminder does not prevent editing the original task', () => {
+  const date = '2026-12-02';
+  const now = reminderDate(date, '09:00')!.getTime();
+  assert.equal(reminderTiming(date, '08:00', '08:00', now), 'elapsed');
+  assert.equal(reminderTiming(date, '08:00', '07:00', now), 'invalid');
+  assert.equal(reminderTiming(date, '08:00', undefined, now), 'invalid');
+  assert.equal(reminderTiming(date, '', undefined, now), 'invalid');
+  assert.equal(reminderTiming(date, '09:01', '08:00', now), 'upcoming');
+});
+
+test('PIN upgrade succeeds when legacy cleanup fails after the new credential is saved', async () => {
+  const digest = async (value: string) => createHash('sha256').update(value).digest('hex');
+  const records = new Map([['lumi.pin.salt', 'old'], ['lumi.pin.hash', await digest('old:123456')]]);
+  const store = {
+    getItemAsync: async (key: string) => records.get(key) ?? null,
+    setItemAsync: async (key: string, value: string) => { records.set(key, value); },
+    deleteItemAsync: async (key: string) => { if (key === 'lumi.pin.hash') throw new Error('cleanup failed'); records.delete(key); }
+  };
+  const pin = createPinCredentials(store, () => 'new', digest);
+  await pin.setPin('8421');
+  assert.equal(await pin.legacyPin(), false);
+  assert.equal((await pin.verifyPin('8421')).valid, true);
+  assert.equal((await pin.verifyPin('123456')).valid, false);
 });

@@ -20,9 +20,11 @@ export function createPinCredentials(store:CredentialStore,saltGenerator:()=>str
     if (!/^\d{4}$/u.test(pin)) throw new Error(msg('pinLength'));
     const salt = saltGenerator();
     const hash = await digest(`${salt}:${pin}`);
-    await store.setItemAsync(CREDENTIAL, JSON.stringify({ salt, hash }));
-    await Promise.all([SALT_KEY, HASH_KEY, LOCKOUT_KEY].map(key => store.deleteItemAsync(key)));
     await store.setItemAsync(FAILURES_KEY, '0');
+    await store.deleteItemAsync(LOCKOUT_KEY);
+    await store.setItemAsync(CREDENTIAL, JSON.stringify({ salt, hash }));
+    // The new credential takes precedence even if cleanup of old keys fails.
+    await Promise.allSettled([SALT_KEY, HASH_KEY].map(key => store.deleteItemAsync(key)));
   }
   async function removePin(): Promise<void> {
     await Promise.all([SALT_KEY, HASH_KEY, FAILURES_KEY, LOCKOUT_KEY, BIO_KEY].map((key) => store.deleteItemAsync(key)));

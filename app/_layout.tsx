@@ -41,6 +41,7 @@ function AppGate() {
   const [upgrade, setUpgrade] = useState(false);
   const sessionEpoch = useRef(0);
   const biometricOffered = useRef(false);
+  const handledResponse = useRef<string | null>(null);
   const unlock = useCallback(() => {
     biometricOffered.current = false;
     setLockVisible(false);
@@ -53,11 +54,17 @@ function AppGate() {
     if (!initialized || locked || checkingResume) return;
     let live = true;
     const open = async (response: Notifications.NotificationResponse | null) => {
-      const taskId = response?.notification.request.content.data?.taskId;
-      if (typeof taskId !== 'string') return;
+      if (!response) return;
+      const notification = response.notification;
+      const taskId = notification.request.content.data?.taskId;
+      const key = JSON.stringify([notification.request.identifier, notification.date]);
+      const epoch = sessionEpoch.current;
+      if (typeof taskId !== 'string' || handledResponse.current === key) return;
       const task = await getTask(db, taskId);
-      if (!live || useSession.getState().locked) return;
-      Notifications.clearLastNotificationResponse();
+      if (!live || useSession.getState().locked || epoch !== sessionEpoch.current || handledResponse.current === key) return;
+      handledResponse.current = key;
+      const latest = Notifications.getLastNotificationResponse()?.notification;
+      if (latest?.request.identifier === notification.request.identifier && latest.date === notification.date) Notifications.clearLastNotificationResponse();
       if (task) router.push({ pathname: '/planner-day', params: { date:task.date, taskId } });
     };
     void open(Notifications.getLastNotificationResponse()).catch(() => {});

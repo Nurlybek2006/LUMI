@@ -1,7 +1,7 @@
 import { noun, format, currentMessage as msg, useLanguage, useTranslation } from '@/localization/useLanguage';
 import { useCallback, useRef, useState } from 'react';
 import { TimeControl } from '@/components/TimeControl';
-import { reminderDate } from '@/utils/taskTime';
+import { parseTime, reminderTiming } from '@/utils/taskTime';
 import { requestTaskPermission, syncTaskReminders } from '@/services/notifications';
 import { Linking, ScrollView, Switch, StyleSheet, TouchableOpacity } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
@@ -37,6 +37,8 @@ function PlannerForDate({ initialDate, notebookId, openAddOnMount, requestedTask
   const [title, setTitle] = useState('');
   const [time, setTime] = useState('');
   const [remind, setRemind] = useState(false);
+  const [requestingPermission, setRequestingPermission] = useState(false);
+  const permissionPending = useRef(false);
   const [denied, setDenied] = useState(false);
   const [priority, setPriority] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -78,14 +80,15 @@ function PlannerForDate({ initialDate, notebookId, openAddOnMount, requestedTask
   const stepDate = (days: number) => setDate((value) => addLocalDays(value, days));
   const openAdd = () => { setMessage(''); setEditing(null); setRemind(false); setDenied(false); setTitle(''); setTime(''); setPriority(0); setModal(true); };
   const closeForm = () => {
-    if (savePending.current) return;
+    if (savePending.current || permissionPending.current) return;
     if (remind !== Boolean(editing?.reminderId) || title !== (editing?.title ?? '') || time !== (editing?.dueTime ?? '') || priority !== (editing?.priority ?? 0)) setDiscard(true);
     else { setModal(false); setMessage(''); }
   };
   const save = async () => {
-    if (!title.trim() || savePending.current) return;
-    if (time && !/^([01]\d|2[0-3]):[0-5]\d$/u.test(time)) { setMessage(msg('uiUseATimeInHhMmFormat')); return; }
-    if (remind && !editing?.completed && (reminderDate(date,time)?.getTime() ?? 0) <= Date.now()) { setMessage(t('future')); return; }
+    if (!title.trim() || savePending.current || permissionPending.current) return;
+    if (time && !parseTime(time)) { setMessage(msg('uiUseATimeInHhMmFormat')); return; }
+    const timing = reminderTiming(date, time, editing?.reminderId ? editing.dueTime : undefined, Date.now());
+    if (remind && !editing?.completed && timing === 'invalid') { setMessage(t('future')); return; }
     savePending.current = true;
     setMessage('');
     setSaving(true);
@@ -93,14 +96,33 @@ function PlannerForDate({ initialDate, notebookId, openAddOnMount, requestedTask
       if (editing) await updateTask(db, editing.id, { title: title.trim(), priority, remind, dueTime: time || null });
       else await addTask(db, date, title.trim(), priority, time || null, notebookId, remind);
       setModal(false); await refresh();
-      try { const enabled = await syncTaskReminders(db); if (remind && !editing?.completed) setMessage(enabled ? t('scheduled') : t('permissionDenied')); } catch { setMessage(msg('uiTaskSavedCouldNotScheduleReminder')); }
+      try { const enabled = await syncTaskReminders(db); if (remind && !editing?.completed && timing === 'upcoming') setMessage(enabled ? t('scheduled') : t('permissionDenied')); } catch { setMessage(msg('uiTaskSavedCouldNotScheduleReminder')); }
     } catch { setMessage(msg('uiCouldNotSavePlanTryAgain')); }
     finally { savePending.current = false; setSaving(false); }
   };
   const applyChange = async (change: () => Promise<unknown>) => {
     setMessage('');
-    try { await change(); await refresh(); await syncTaskReminders(db); }
-    catch { setMessage(msg('uiCouldNotSaveChangesTryAgain')); }
+    try { await change(); }
+    catch { setMessage(msg('uiCouldNotSaveChangesTryAgain')); return; }
+    await refresh();
+    try { await syncTaskReminders(db); }
+    catch { setMessage(msg('uiTaskSavedCouldNotScheduleReminder')); }
+  };
+  const toggleReminder = async (enabled: boolean) => {
+    if (permissionPending.current || savePending.current) return;
+    setDenied(false);
+    if (!enabled) { setRemind(false); return; }
+    permissionPending.current = true;
+    setRequestingPermission(true);
+    try {
+      const allowed = await requestTaskPermission();
+      setRemind(allowed);
+      setDenied(!allowed);
+    } catch { setDenied(true); }
+    finally {
+      permissionPending.current = false;
+      setRequestingPermission(false);
+    }
   };
   const carryForward = () => {
     const unfinished = tasks.filter((task) => !task.completed);
@@ -125,7 +147,7 @@ function PlannerForDate({ initialDate, notebookId, openAddOnMount, requestedTask
     {tasks.some((task) => !task.completed) ? <TouchableOpacity style={styles.carry} onPress={carryForward}><CopyPlus size={16} color={palette.accent} /><Text style={styles.carryText}>{t('carry')}</Text></TouchableOpacity> : null}
     <TouchableOpacity onPress={() => router.push('/statistics')} style={styles.history}><Text style={styles.historyText}>{t('history')}</Text><ArrowRight size={15} color={palette.accent} /></TouchableOpacity>
 
-    <LumiDialog visible={modal && !discard} title={editing ? t('editTask') : t('newTask')} dismissible={!saving} onClose={closeForm}><ScrollView keyboardShouldPersistTaps="handled" style={{flexShrink:1}} contentContainerStyle={{gap:12}}>{message ? <Text accessibilityRole="alert" style={{ color: palette.danger }}>{message}</Text> : null}<TextField label={t('taskName')} value={title} onChangeText={setTitle} placeholder={t('taskExample')} importantForAutofill="no" onSubmitEditing={() => void save()} /><TimeControl value={time} change={setTime} /><View style={styles.priorityToggle}><Text>{t('remind')}</Text><Switch disabled={Boolean(editing?.completed)} value={remind} onValueChange={async enabled => { if (!enabled) { setRemind(false); return; } try { const ok = await requestTaskPermission(); setRemind(ok); setDenied(!ok); } catch { setDenied(true); } }} /></View>{denied ? <Text onPress={() => void Linking.openSettings()}>{t('permission')}</Text> : null}{remind ? <Text>{t('late')}</Text> : null}<TouchableOpacity onPress={() => setPriority((v) => v ? 0 : 1)} style={styles.priorityToggle}><Star size={16} color={priority ? palette.accent : palette.muted} fill={priority ? palette.accent : 'transparent'} /><Text style={{ color: palette.ink, fontSize: 13 }}>{t('importantTask')}</Text><View style={[styles.switch, priority ? styles.switchOn : null]}><View style={[styles.switchKnob, priority ? styles.switchKnobOn : null]} /></View></TouchableOpacity><PrimaryButton title={saving ? t('saving') : t('save')} onPress={() => void save()} disabled={saving || !title.trim()} /></ScrollView></LumiDialog>
+    <LumiDialog visible={modal && !discard} title={editing ? t('editTask') : t('newTask')} dismissible={!saving && !requestingPermission} onClose={closeForm}><ScrollView keyboardShouldPersistTaps="handled" style={{flexShrink:1}} contentContainerStyle={{gap:12}}>{message ? <Text accessibilityRole="alert" style={{ color: palette.danger }}>{message}</Text> : null}<TextField label={t('taskName')} value={title} onChangeText={setTitle} placeholder={t('taskExample')} importantForAutofill="no" onSubmitEditing={() => void save()} /><TimeControl value={time} change={setTime} /><View style={styles.priorityToggle}><Text style={{color:palette.ink}}>{t('remind')}</Text><Switch accessibilityLabel={t('remind')} disabled={saving || requestingPermission || Boolean(editing?.completed)} value={remind} onValueChange={value => void toggleReminder(value)} /></View>{denied ? <Text accessibilityRole="link" style={{color:palette.accent}} onPress={() => void Linking.openSettings()}>{t('permission')}</Text> : null}{remind ? <Text style={{color:palette.secondaryText}}>{t('late')}</Text> : null}<TouchableOpacity onPress={() => setPriority((v) => v ? 0 : 1)} style={styles.priorityToggle}><Star size={16} color={priority ? palette.accent : palette.muted} fill={priority ? palette.accent : 'transparent'} /><Text style={{ color: palette.ink, fontSize: 13 }}>{t('importantTask')}</Text><View style={[styles.switch, priority ? styles.switchOn : null]}><View style={[styles.switchKnob, priority ? styles.switchKnobOn : null]} /></View></TouchableOpacity><PrimaryButton title={saving ? t('saving') : t('save')} onPress={() => void save()} disabled={saving || requestingPermission || !title.trim()} /></ScrollView></LumiDialog>
     <LumiConfirmDialog visible={discard} title={t('unsaved')} message={t('discardPrompt')} confirmLabel={t('discard')} onClose={() => setDiscard(false)} onConfirm={() => { setDiscard(false); setModal(false); setMessage(''); }} />
     <LumiConfirmDialog visible={Boolean(deleteTaskTarget)} title={t('deleteTask')} message={deleteTaskTarget?.title ?? ''} confirmLabel={t('delete')} onClose={() => setDeleteTaskTarget(null)} onConfirm={() => { const target = deleteTaskTarget; setDeleteTaskTarget(null); if (target) void applyChange(() => deleteTask(db, target.id)); }} />
     <LumiConfirmDialog visible={carryConfirm} title={msg('uiMoveTasksToTomorrow')} message={format('carryTasks', tasks.filter((task) => !task.completed).length, addLocalDays(date, 1))} confirmLabel={msg('uiMove')} onClose={() => setCarryConfirm(false)} onConfirm={() => { setCarryConfirm(false); void applyChange(() => db.withTransactionAsync(async () => { for (const task of tasks.filter((item) => !item.completed)) await moveTask(db, task, addLocalDays(date, 1)); })); }} />

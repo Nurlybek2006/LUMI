@@ -13,3 +13,9 @@ export function reminderDate(date: string, time: string | null) {
   if (!Number.isFinite(at.getTime()) || at.getDate() !== Number(date.slice(-2)) || at.getHours() !== Number(time!.slice(0,2))) return null;
   return at;
 }
+export function reminderTiming(date: string, time: string, previousTime: string | null | undefined, now: number) {
+  const when = reminderDate(date, time);
+  if (when && when.getTime() > now) return 'upcoming';
+  if (when && time === previousTime) return 'elapsed';
+  return 'invalid';
+}

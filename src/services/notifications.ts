@@ -23,7 +23,8 @@ async function ensurePlannerChannel() {
 
 async function channelEnabled() {
   if (Platform.OS !== 'android' || Number(Platform.Version) < 26) return true;
-  return (await getNotificationChannelAsync('planner'))?.importance !== AndroidImportance.NONE;
+  const channel = await getNotificationChannelAsync('planner');
+  return Boolean(channel && channel.importance !== AndroidImportance.NONE);
 }
 
 export async function requestTaskPermission() {
@@ -40,10 +41,22 @@ export function syncTaskReminders(db: SQLiteDatabase) {
     if (tasks.length) await ensurePlannerChannel();
     const allowed = (await getPermissionsAsync()).granted && await channelEnabled();
     const plan = planReminders(tasks,scheduled,allowed,Date.now());
-    for (const identifier of plan.cancel) await cancelScheduledNotificationAsync(identifier);
-    for (const { task, when } of plan.schedule) {
-      await scheduleNotificationAsync({ identifier:task.reminder_id, content:{ title:'LUMI', body:task.title,data:{ taskId:task.id,fireAt:when.getTime() } }, trigger:{type:SchedulableTriggerInputTypes.DATE,date:when,channelId:'planner'} });
-    }
+    const cancellations = await Promise.allSettled(plan.cancel.map(identifier => cancelScheduledNotificationAsync(identifier)));
+    const schedules = await Promise.allSettled(plan.schedule.map(async ({ task, when }) => {
+      try {
+        await scheduleNotificationAsync({
+          identifier: task.reminder_id,
+          content: { title: 'LUMI', body: task.title, data: { taskId: task.id, fireAt: when.getTime() } },
+          trigger: { type: SchedulableTriggerInputTypes.DATE, date: when, channelId: 'planner' }
+        });
+      } catch (error) {
+        // Expo may have persisted the request before the Android alarm failed.
+        await cancelScheduledNotificationAsync(task.reminder_id).catch(() => {});
+        throw error;
+      }
+    }));
+    const failure = [...cancellations, ...schedules].find(result => result.status === 'rejected');
+    if (failure?.status === 'rejected') throw failure.reason;
     return allowed;
   };
   const result = pending.then(sync);

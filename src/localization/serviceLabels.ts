@@ -1,4 +1,5 @@
 export const serviceLabels = {
+  partialLanguage: ['Аударылмаған мәтін ағылшынша көрсетіледі.', 'Непереведённый текст отображается на английском.', 'Untranslated text is shown in English.'],
   backupSize: ["Сақтық көшірменің көлемі қолдау шегінен тыс.","Недопустимый размер копии.","Unsupported backup size."],
   zipInvalid: ["ZIP құрылымы жарамсыз.","Неверная структура ZIP.","Invalid ZIP structure."],
   zipSize: ["ZIP өлшемдері жарамсыз.","Неверные размеры ZIP.","Invalid ZIP dimensions."],
