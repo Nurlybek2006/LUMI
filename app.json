@@ -3,12 +3,12 @@
     "name": "LUMI — Жеке әлемің",
     "slug": "lumi-personal-universe",
     "scheme": "lumi",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "android": {
       "softwareKeyboardLayoutMode": "resize",
       "package": "app.lumi.journal",
-      "versionCode": 3,
+      "versionCode": 4,
       "allowBackup": false
     },
     "plugins": [
