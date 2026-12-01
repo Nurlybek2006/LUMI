@@ -49,22 +49,11 @@ npx eas-cli login
 npx eas-cli build --platform android --profile preview
 ```
 
-The `preview` profile produces an internal APK and sets `APP_VARIANT=offline`, so its manifest excludes network permissions. The `production` EAS profile also defaults to the offline variant; use `preview` when you specifically need an installable APK.
+The `preview` profile produces an internal offline APK. See the [Android release guide](docs/android-release.md) for the production APK, signing compatibility, and the Google Play AAB.
 
 ## Build and install an offline APK
 
-From PowerShell with Android SDK tools and JDK installed, build a local release APK and install it on a connected device or emulator:
-
-```powershell
-$env:APP_VARIANT = 'offline'
-npx expo prebuild --platform android --no-install --no-clean
-.\android\gradlew.bat -p android :app:assembleRelease
-adb install -r .\android\app\build\outputs\apk\release\app-release.apk
-```
-
-The prebuilt `LUMI-offline.apk` in the project root can be installed with `adb install -r .\LUMI-offline.apk`. To manually check offline behavior, enable Airplane mode, open LUMI, create a notebook and entry, add a planner task and vocabulary card, close and reopen the app, then export and restore a `.lumibackup`.
-
-The included APK uses the local debug signing key for sideloading. Configure your own release keystore before Play Store distribution.
+Follow the [Android release guide](docs/android-release.md) to build with Gradle, verify the original EAS signing certificate, and install the signed APK as an update.
 
 ## Checks
 
@@ -83,8 +72,6 @@ The tests cover date and streak helpers, spaced review scheduling, backup path v
 - `src/services/` — autosave, media, security, reminders, vocabulary transfer, and backup/restore.
 - `src/themes/`, `src/localization/` — notebook themes and language strings.
 - `tests/` — Node-based unit and database tests.
-
-An installable universal APK is included at `LUMI-offline.apk`. It is signed with the local debug key for sideloading; create a separate production signing configuration before distributing through Google Play.
 
 ### Интерфейс тілдері мен Android еске салғыштары
 

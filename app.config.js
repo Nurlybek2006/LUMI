@@ -1,3 +1,5 @@
+const releaseBlockedPermissions = require('./plugins/androidReleasePermissions');
+
 module.exports = ({ config }) => {
   // Local `expo run:android` defaults to the installable Dev variant. EAS
   // profiles set APP_VARIANT explicitly; production builds also run with
@@ -15,14 +17,7 @@ module.exports = ({ config }) => {
       permissions: isDevelopment
         ? ['android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE']
         : config.android?.permissions,
-      blockedPermissions: isDevelopment ? [] : [
-        'android.permission.INTERNET',
-        'android.permission.ACCESS_NETWORK_STATE',
-        'android.permission.RECORD_AUDIO',
-        'android.permission.CAMERA',
-        'android.permission.SYSTEM_ALERT_WINDOW',
-        'com.google.android.c2dm.permission.RECEIVE'
-      ]
+      blockedPermissions: isDevelopment ? [] : releaseBlockedPermissions
     }
   };
 };

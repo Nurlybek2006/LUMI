@@ -8,6 +8,8 @@ android/
 ios/
 *.jks
 *.keystore
+*.aab
+credentials.json
 *.p8
 *.p12
 *.mobileprovision

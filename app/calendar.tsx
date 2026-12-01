@@ -37,7 +37,7 @@ export default function CalendarScreen() {
       if (active) { setActivity(days); setStatus('ready'); }
     }).catch((error: unknown) => {
       if (active) {
-        console.error('[LUMI calendar]', error);
+        if (__DEV__) console.error('[LUMI calendar]', error);
         setStatus('error');
       }
     });

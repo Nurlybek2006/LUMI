@@ -74,7 +74,7 @@ export function BookPager({ index, pageIds, mode, paper, renderPage, onSelect }:
     };
     snapshotTimer.current = setTimeout(() => finishCapture(null), 320);
     void makeImageFromView(pageRef as unknown as React.RefObject<React.Component | null>).then(finishCapture).catch((error: unknown) => {
-      if (gate.owns(next.ticket)) console.warn('[LUMI reader] Бетті суретке түсіру мүмкін болмады.', error);
+      if (__DEV__ && gate.owns(next.ticket)) console.warn('[LUMI reader] Бетті суретке түсіру мүмкін болмады.', error);
       finishCapture(null);
     });
   }, [gate, index, mode, onSelect, pageIds.length, size.width]);

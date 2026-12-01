@@ -1,6 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { withAppBuildGradle, withAndroidManifest, withDangerousMod } = require('@expo/config-plugins');
+const releaseBlockedPermissions = require('./androidReleasePermissions');
 
 const BASE_APPLICATION_ID = 'app.lumi.journal';
 const DEV_SCHEME = 'lumi-dev';
@@ -50,6 +51,12 @@ const withDevelopmentBuildTypes = (config) => withAppBuildGradle(config, (modCon
   source = source.replace(defaultConfigApplicationId, `$1"${BASE_APPLICATION_ID}"`);
   source = addToBuildType(source, 'debug', DEBUG_CONFIG);
   source = addToBuildType(source, 'release', RELEASE_CONFIG);
+  // EAS injects its configured signing credentials separately. A direct
+  // Gradle release build must stay unsigned without an authorized key.
+  source = source.replace(
+    /(\brelease\s*\{[^{}]*?)^[ \t]*signingConfig\s+signingConfigs\.debug[ \t]*\r?\n/m,
+    '$1',
+  );
   modConfig.modResults.contents = source;
   return modConfig;
 });
@@ -105,7 +112,7 @@ const withReleaseDeepLinks = (config) => withDangerousMod(config, ['android', as
   // production/Preview schemes for release APKs.
   const contents = `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
-${(config.android?.blockedPermissions || []).map((permission) => `  <uses-permission android:name="${permission}" tools:node="remove" />`).join('\n')}
+${releaseBlockedPermissions.map((permission) => `  <uses-permission android:name="${permission}" tools:node="remove" />`).join('\n')}
   <application>
     <activity android:name=".MainActivity">
       <intent-filter tools:node="remove">

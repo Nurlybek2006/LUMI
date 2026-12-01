@@ -53,7 +53,7 @@ export default function NotebookReaderScreen() {
     setPageIndex(restoredIndex);
     } catch (error) {
       if (session !== refreshSession.current) return;
-      console.error('[LUMI reader] Дәптер деректерін жүктеу қатесі', error);
+      if (__DEV__) console.error('[LUMI reader] Дәптер деректерін жүктеу қатесі', error);
       setBookLoaded(true);
       setPages([]);
       setPageIndex(0);
@@ -127,7 +127,7 @@ function GeneralNotebookReader({ book, pages, requestedPageId, onAdd, onRefresh,
     const location = JSON.stringify({ pageId: page.id, index: target });
     setUseRequestedPage(false);
     setBookmark(location);
-    void writeSetting(db, `reading:${book.id}`, location).catch(error => console.warn('[LUMI reader]', error));
+    void writeSetting(db, `reading:${book.id}`, location).catch(error => { if (__DEV__) console.warn('[LUMI reader]', error); });
   }, [book.id, db, pages]);
   if (!restored) return <AppScreen title={book.title} subtitle={msg('uiOpeningPage')} />;
   const manage = async () => {
@@ -196,7 +196,7 @@ function PlannerNotebookReader({ book }: { book: Notebook }) {
     let active = true;
     void Promise.all([listTasks(db, localDate(), book.id), listNotebookPages(db, book.id)]).then(([items, storedPages]) => {
       if (active) { setTasks(items); setPages(storedPages); }
-    }).catch(error => console.warn('[LUMI planner]', error));
+    }).catch(error => { if (__DEV__) console.warn('[LUMI planner]', error); });
     return () => { active = false; };
   }, [book.id, db]));
   return <AppScreen title={book.title} subtitle={msg('uiTodaySPlanReading')} themeId={book.themeId} right={<TouchableOpacity style={styles.tool} onPress={() => router.push({ pathname: '/(tabs)/planner', params: { notebookId: book.id } })}><Edit3 size={17} color={palette.ink} /></TouchableOpacity>}>
