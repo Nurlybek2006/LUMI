@@ -6,6 +6,12 @@
     "version": "2.0.0",
     "orientation": "portrait",
     "android": {
+      "icon": "./assets/images/lumi-icon.png",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/lumi-adaptive-foreground.png",
+        "monochromeImage": "./assets/images/lumi-adaptive-monochrome.png",
+        "backgroundColor": "#211813"
+      },
       "softwareKeyboardLayoutMode": "resize",
       "package": "app.lumi.journal",
       "versionCode": 4,
@@ -13,6 +19,17 @@
     },
     "plugins": [
       "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "android": {
+            "image": "./assets/images/lumi-splash-emblem.png",
+            "imageWidth": 160,
+            "resizeMode": "contain",
+            "backgroundColor": "#211813"
+          }
+        }
+      ],
       [
         "expo-sqlite",
         {

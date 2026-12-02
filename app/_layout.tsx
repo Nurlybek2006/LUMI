@@ -1,11 +1,11 @@
 import { currentMessage as msg, useLanguage, useTranslation } from '@/localization/useLanguage';
 import { languages, type Language } from '@/localization/catalog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, AppState, Modal, ScrollView, useColorScheme } from 'react-native';
+import { AppState, Modal, ScrollView, useColorScheme } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { getTask } from '@/database/repository';
 import { syncTaskReminders } from '@/services/notifications';
-import { Stack, useRouter } from 'expo-router';
+import { SplashScreen, Stack, useRouter } from 'expo-router';
 import { SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -20,6 +20,8 @@ import { useSession } from '@/store/session';
 import { AppAppearanceContext, setGlobalColorTokens, ThemedText as Text, ThemedView as View } from '@/components/ui';
 import { paletteFor, resolveAppearance, type AppearanceMode } from '@/services/appearance';
 import { LockKeyhole } from 'lucide-react-native';
+
+void SplashScreen.preventAutoHideAsync();
 
 function AppGate() {
   const t = useTranslation();
@@ -76,21 +78,9 @@ function AppGate() {
   const systemScheme = useColorScheme();
   const [appearanceMode, setAppearanceMode] = useState<AppearanceMode>('system');
   const backgroundedAt = useRef<number | null>(null);
-  const [splashOpacity] = useState(() => new Animated.Value(0));
-  const [splashScale] = useState(() => new Animated.Value(0.96));
   useEffect(() => {
     void readSetting(db, 'appearance_mode').then((value) => { if (value === 'light' || value === 'dark' || value === 'system') { setGlobalColorTokens(paletteFor(value, systemScheme === 'dark')); setAppearanceMode(value); } });
   }, [db, systemScheme]);
-
-  useEffect(() => {
-    if (initialized) return;
-    const animation = Animated.parallel([
-      Animated.timing(splashOpacity, { toValue: 1, duration: 360, useNativeDriver: true }),
-      Animated.spring(splashScale, { toValue: 1, damping: 18, stiffness: 170, useNativeDriver: true })
-    ]);
-    animation.start();
-    return () => animation.stop();
-  }, [initialized, splashOpacity, splashScale]);
 
   useEffect(() => {
     void Promise.all([hasPin(), biometricEnabled()]).then(([exists, biometric]) => {
@@ -175,12 +165,14 @@ function AppGate() {
   };
   const palette = useMemo(() => paletteFor(appearanceMode, systemScheme === 'dark'), [appearanceMode, systemScheme]); const isDark = resolveAppearance(appearanceMode, systemScheme === 'dark') === 'dark';
   useEffect(() => { setGlobalColorTokens(palette); }, [palette]);
-  if (!initialized) return <View style={{ flex: 1, backgroundColor: palette.background, alignItems: 'center', justifyContent: 'center' }}><Animated.View style={{ opacity: splashOpacity, transform: [{ scale: splashScale }], alignItems: 'center' }}><Text style={{ fontFamily: 'serif', color: palette.accent, fontSize: 44 }}>LUMI</Text><Text style={{ color: palette.muted, marginTop: 8 }}>{t('tagline')}</Text></Animated.View></View>;
+  if (!initialized) return null;
   return <AppAppearanceContext.Provider value={{ mode: appearanceMode, palette, setMode: (mode) => { setGlobalColorTokens(paletteFor(mode, systemScheme === 'dark')); setAppearanceMode(mode); void writeSetting(db, 'appearance_mode', mode); } }}>
     <StatusBar style={isDark ? 'light' : 'dark'} />
-    <Stack screenOptions={{ headerShown: false, animation: 'fade_from_bottom', contentStyle: { backgroundColor: palette.background } }} />
+    <View style={{ flex: 1, backgroundColor: palette.background }} onLayout={locked ? undefined : SplashScreen.hide}>
+      <Stack screenOptions={{ headerShown: false, animation: 'fade_from_bottom', contentStyle: { backgroundColor: palette.background } }} />
+    </View>
     {checkingResume && !locked ? <Modal visible onRequestClose={() => {}}><View style={{flex:1,backgroundColor:palette.background}} /></Modal> : null}
-    {locked ? <Modal visible onShow={() => setLockVisible(true)} onRequestClose={() => {}}><ScrollView accessibilityViewIsModal style={{backgroundColor:palette.background}} contentContainerStyle={{flexGrow:1,alignItems:'center',justifyContent:'center',paddingHorizontal:24,paddingVertical:36}}>
+    {locked ? <Modal visible onShow={() => { setLockVisible(true); SplashScreen.hide(); }} onRequestClose={() => {}}><ScrollView accessibilityViewIsModal style={{backgroundColor:palette.background}} contentContainerStyle={{flexGrow:1,alignItems:'center',justifyContent:'center',paddingHorizontal:24,paddingVertical:36}}>
       <View style={{ width: 78, height: 78, borderRadius: 26, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center', marginBottom: 18 }}><LockKeyhole size={30} color={palette.accent} /></View>
       <Text accessibilityRole="header" style={{ fontFamily: 'serif', color: palette.ink, fontSize: 28 }}>{t('welcome')}</Text><Text style={{ color: palette.muted, fontSize: 14, marginTop: 8, marginBottom: 28 }}>{t('unlockHint')}</Text>
       {upgrade ? <NewPin onSave={async value => { await setPin(value); setUpgrade(false); setError(''); unlock(); }} /> : legacy !== null ? <PinPad legacy={legacy} onSubmit={submitPin} {...(biometricReady ? { biometric: unlockWithBiometrics } : {})} /> : null}

@@ -208,9 +208,24 @@ test('system image-picker flows use a finally-scoped external activity guard', (
 test('screenshot prevention is absent while PIN unlock keeps the navigation stack mounted', () => {
   const layout = file('app/_layout.tsx');
   assert.doesNotMatch(layout, /usePreventScreenCapture|preventScreenCaptureAsync|FLAG_SECURE/u);
-  assert.ok(layout.indexOf('<Stack') < layout.indexOf('{locked ?'));
+  assert.ok(layout.indexOf('<Stack') >= 0);
+  assert.ok(layout.indexOf('{locked ? <Modal') > layout.indexOf('<Stack'));
   assert.match(layout, /verifyPin\(pin\)/u);
   assert.match(layout, /authenticateBiometric\(\)/u);
+});
+
+test('Android startup uses the branded native splash until the app or lock screen is ready', () => {
+  const layout = file('app/_layout.tsx');
+  const { expo } = JSON.parse(file('app.json'));
+  const splash = expo.plugins.find((entry: unknown) => Array.isArray(entry) && entry[0] === 'expo-splash-screen')[1].android;
+  assert.equal(expo.android.icon, './assets/images/lumi-icon.png');
+  assert.equal(splash.image, './assets/images/lumi-splash-emblem.png');
+  assert.equal(splash.resizeMode, 'contain');
+  assert.equal(splash.backgroundColor, expo.android.adaptiveIcon.backgroundColor);
+  assert.match(layout, /SplashScreen\.preventAutoHideAsync\(\)/u);
+  assert.match(layout, /if \(!initialized\) return null/u);
+  assert.match(layout, /onShow=\{\(\) => \{ setLockVisible\(true\); SplashScreen\.hide\(\); \}\}/u);
+  assert.doesNotMatch(layout, /splashOpacity|splashScale/u);
 });
 
 test('editor tab routes each notebook kind explicitly and missing notebooks show a readable error', () => {
