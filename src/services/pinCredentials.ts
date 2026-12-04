@@ -8,12 +8,12 @@ const BIO_KEY = 'lumi.biometric.enabled';
 
 const CREDENTIAL = 'lumi.pin.credential.v2';
 interface CredentialStore {
-  getItemAsync(key:string):Promise<string|null>;
-  setItemAsync(key:string,value:string):Promise<void>;
-  deleteItemAsync(key:string):Promise<void>;
+  getItemAsync(key: string): Promise<string | null>;
+  setItemAsync(key: string, value: string): Promise<void>;
+  deleteItemAsync(key: string): Promise<void>;
 }
 
-export function createPinCredentials(store:CredentialStore,saltGenerator:()=>string,digest:(input:string)=>Promise<string>,now=Date.now) {
+export function createPinCredentials(store: CredentialStore, saltGenerator: () => string, digest: (input: string) => Promise<string>, now = Date.now) {
   async function legacyPin() { return !(await store.getItemAsync(CREDENTIAL)) && !!(await store.getItemAsync(HASH_KEY)); }
   async function hasPin(): Promise<boolean> { return !!(await store.getItemAsync(CREDENTIAL)) || !!(await store.getItemAsync(HASH_KEY)); }
   async function setPin(pin: string): Promise<void> {
@@ -56,10 +56,10 @@ export function createPinCredentials(store:CredentialStore,saltGenerator:()=>str
   async function biometricEnabled(): Promise<boolean> { return (await store.getItemAsync(BIO_KEY)) === 'true'; }
   // Concurrent submissions must share a single attempt counter.
   let pending = Promise.resolve();
-  function verifyPin(pin:string) {
+  function verifyPin(pin: string) {
     const result = pending.then(() => check(pin));
-    pending = result.then(() => {}, () => {});
+    pending = result.then(() => { }, () => { });
     return result;
   }
-  return { legacyPin,hasPin,setPin,removePin,verifyPin,setBiometricEnabled,biometricEnabled };
+  return { legacyPin, hasPin, setPin, removePin, verifyPin, setBiometricEnabled, biometricEnabled };
 }

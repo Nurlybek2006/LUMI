@@ -6,7 +6,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { createPinCredentials } from './pinCredentials';
 
 export const { legacyPin, hasPin, setPin, removePin, verifyPin, setBiometricEnabled, biometricEnabled } = createPinCredentials(
-  SecureStore, Crypto.randomUUID, value => Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,value)
+  SecureStore, Crypto.randomUUID, value => Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, value)
 );
 
 export async function authenticateBiometric(): Promise<boolean> {
