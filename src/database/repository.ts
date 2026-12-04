@@ -163,9 +163,9 @@ export async function reorderTask(db: SQLite.SQLiteDatabase, date: string, taskI
 }
 
 export type VocabularySort = 'due' | 'alphabetical' | 'newest';
-export async function listWords(db: SQLite.SQLiteDatabase, query = '', sort: VocabularySort = 'due', notebookId?: string): Promise<VocabularyWord[]> {
+export async function listWords(db: SQLite.SQLiteDatabase, query = '', sort: VocabularySort = 'due', notebookId?: string, includeUnassigned = true): Promise<VocabularyWord[]> {
   const ordering = sort === 'alphabetical' ? 'w.source COLLATE NOCASE, w.translation COLLATE NOCASE' : sort === 'newest' ? 'w.created_at DESC, w.source COLLATE NOCASE' : 'w.favorite DESC, w.next_review, w.created_at DESC';
-  const scope = notebookId ? '(ve.notebook_id=? OR ve.notebook_id IS NULL)' : '1=1';
+  const scope = notebookId ? (includeUnassigned ? '(ve.notebook_id=? OR ve.notebook_id IS NULL)' : 've.notebook_id=?') : '1=1';
   const rows = query.trim()
     ? await db.getAllAsync<WordRow>(`SELECT w.*,ve.notebook_id AS vocabulary_notebook_id,ve.tags_json AS vocabulary_tags_json FROM vocabulary_words w LEFT JOIN vocabulary_entries ve ON ve.id=w.id WHERE ${scope} AND (w.source LIKE ? OR w.translation LIKE ? OR EXISTS(SELECT 1 FROM vocabulary_translations vt WHERE vt.entry_id=w.id AND vt.value LIKE ?)) ORDER BY ${ordering}`, ...(notebookId ? [notebookId] : []), `%${query}%`, `%${query}%`, `%${query}%`)
     : await db.getAllAsync<WordRow>(`SELECT w.*,ve.notebook_id AS vocabulary_notebook_id,ve.tags_json AS vocabulary_tags_json FROM vocabulary_words w LEFT JOIN vocabulary_entries ve ON ve.id=w.id WHERE ${scope} ORDER BY ${ordering}`, ...(notebookId ? [notebookId] : []));

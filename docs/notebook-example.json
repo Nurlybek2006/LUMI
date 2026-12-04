@@ -1,0 +1,43 @@
+{
+  "format": "lumi-notebook",
+  "version": 1,
+  "exportedAt": "2026-12-05T08:00:00.000Z",
+  "notebook": {
+    "title": "Бағдарламалау • Programming",
+    "type": "general",
+    "themeId": "warm",
+    "icon": "code-2",
+    "pages": [
+      {
+        "title": "Алғашқы бет",
+        "blocks": [
+          {"type": "heading", "level": 1, "text": "Бағдарламалау"},
+          {"type": "paragraph", "text": "**ЖИ** көмегімен жазылған _алғашқы жазба_.\n\nҚазақша · Русский · English"},
+          {"type": "paragraph", "text": ""},
+          {"type": "heading", "level": 2, "text": "Жұмыс реті"},
+          {"type": "list", "ordered": true, "text": "Мысалды оқыңыз."},
+          {"type": "list", "ordered": true, "text": "Өз мысалыңызды жазыңыз."},
+          {"type": "list", "ordered": false, "text": "Қосымша идеялар"},
+          {"type": "checklist", "checked": true, "text": "Дәптер құрылымын тексеру"},
+          {"type": "checklist", "checked": false, "text": "Жаңа бет қосу"},
+          {"type": "quote", "text": "Алдымен шағын мысалдан бастаңыз."}
+        ]
+      },
+      {
+        "title": "Мысал мен сөздік",
+        "blocks": [
+          {"type": "heading", "level": 3, "text": "Код мысалы"},
+          {"type": "code", "text": "function greet(name) {\n  return 'Сәлем, ' + name;\n}\n", "languageCode": "js"},
+          {
+            "type": "vocabulary_columns",
+            "columns": [
+              {"languageCode": "kk", "title": "Қазақша", "cells": ["айнымалы", "функция"]},
+              {"languageCode": "ru", "title": "Русский", "cells": ["переменная", "функция"]},
+              {"languageCode": "en", "title": "English", "cells": ["variable", "function"]}
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
