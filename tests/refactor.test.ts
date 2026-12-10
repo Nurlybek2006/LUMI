@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { migrations, migrateDatabase } from '../src/database/migrations.ts';
 import { searchAll } from '../src/database/search.ts';
 import { parseBulkVocabulary } from '../src/utils/vocabulary.ts';
+import { useLanguage } from '../src/localization/useLanguage.ts';
 
 const stamp = '2025-01-02T03:04:05.000Z';
 
@@ -61,6 +62,7 @@ test('page deletion leaves its notebook, and vocabulary entries support ordered 
 });
 
 test('bulk vocabulary preview keeps malformed rows visible and validates column count', () => {
+  useLanguage.getState().select('kk'); // UI language now follows the device; these messages are asserted in Kazakh.
   const rows = parseBulkVocabulary('алма | яблоко | apple\nқате жол\nкітап | книга | book', ['kk', 'ru', 'en']);
   assert.equal(rows.length, 3);
   assert.equal(rows[0]?.error, undefined);

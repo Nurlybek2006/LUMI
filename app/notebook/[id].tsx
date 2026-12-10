@@ -1,6 +1,6 @@
 import { format, currentMessage as msg, useTranslation, useLanguage } from '@/localization/useLanguage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions, type StyleProp, type TextStyle } from 'react-native';
+import { AccessibilityInfo, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { BookOpen, Edit3, Languages, Palette, Plus, Search } from 'lucide-react-native';
@@ -18,6 +18,7 @@ import { LumiActionSheet, LumiBottomSheet, LumiConfirmDialog, LumiDialog } from 
 import { clampPageIndex, effectivePageAnimation, resolveNotebookPageIndex, resolvePageIndex, type PageAnimation } from '@/utils/pageTurn';
 import { PageSurface } from '@/components/book/PageSurface';
 import { BookPager } from '@/components/book/BookPager';
+import { FormattedText } from '@/components/RichText';
 
 export default function NotebookReaderScreen() {
   const t = useTranslation();
@@ -138,7 +139,7 @@ function GeneralNotebookReader({ book, pages, requestedPageId, onAdd, onRefresh,
     <View style={[styles.bookHeader, { backgroundColor: theme.cover }]}><View style={styles.headerSpine} /><Text style={styles.headerOrnament}>{theme.ornament}</Text><View style={{ flex: 1 }}><Text style={[styles.bookTitle, { color: coverTextColor(theme.cover) }]}>{book.title}</Text><Text style={[styles.bookSub, { color: coverTextColor(theme.cover) }]}>{book.type === 'vocabulary' ? msg('uiLanguageLearningReading') : msg('uiGeneralNotebookReadOnly')}</Text></View><TouchableOpacity style={styles.newPage} onPress={onAdd} accessibilityRole="button"><Plus size={17} color={palette.icon} /></TouchableOpacity></View>
     {active ? <>
       <View style={styles.readerMeta}><Text style={styles.metaText}>{active.title || format('pageNumber', index + 1)}</Text><TouchableOpacity onPress={manage} style={styles.toc}><Text style={styles.tocText}>{msg('uiPageActions')}</Text></TouchableOpacity></View>
-      <BookPager index={index} pageIds={pages.map((page) => page.id)} mode={mode} paper={theme.page} onSelect={setIndex} renderPage={(pageIndex) => { const page = pages[pageIndex]!; return <ScrollView style={readerStyles.generalPageScroll} contentContainerStyle={{ flexGrow: 1 }}><View style={[readerStyles.generalPage, { backgroundColor: theme.page, borderColor: theme.line }]}><View style={styles.pageTop}><Text style={[styles.pageBrand, { color: theme.muted }]}>L U M I</Text><Text style={[styles.pageCounter, { color: theme.muted }]}>{pageIndex + 1}</Text></View>{page.title ? <Text style={[readerStyles.generalTitle, { color: theme.ink, fontFamily: theme.serif }]}>{page.title}</Text> : null}{page.blocks.map((block) => block.type === 'image' && block.uri ? <Image key={block.id} source={{ uri: mediaUri(block.uri) }} style={styles.readerImage} resizeMode="contain" /> : block.type === 'vocabulary_columns' ? <VocabularyColumnsBlock key={block.id} block={block} editable={false} /> : <FormattedText key={block.id} content={block.type === 'list' ? `${block.ordered ? '1.' : '•'} ${block.text ?? ''}` : block.type === 'checklist' ? `${block.checked ? '☑' : '☐'} ${block.text ?? ''}` : block.text ?? ''} style={[styles.readerText, { color: theme.ink, fontFamily: theme.serif }, block.type === 'heading' ? [styles.readerHeading, { fontSize: block.level === 1 ? 24 : block.level === 3 ? 16 : 20 }] : null, block.type === 'quote' ? [styles.readerQuote, { borderColor: theme.accent }] : null, block.type === 'code' ? styles.readerCode : null, block.type === 'checklist' && block.checked ? { textDecorationLine: 'line-through', opacity: 0.6 } : null]} />)}</View></ScrollView>; }} />
+      <BookPager index={index} pageIds={pages.map((page) => page.id)} mode={mode} paper={theme.page} onSelect={setIndex} renderPage={(pageIndex) => { const page = pages[pageIndex]!; return <ScrollView style={readerStyles.generalPageScroll} contentContainerStyle={{ flexGrow: 1 }}><View style={[readerStyles.generalPage, { backgroundColor: theme.page, borderColor: theme.line }]}><View style={styles.pageTop}><Text style={[styles.pageBrand, { color: theme.muted }]}>L U M I</Text><Text style={[styles.pageCounter, { color: theme.muted }]}>{pageIndex + 1}</Text></View>{page.title ? <Text style={[readerStyles.generalTitle, { color: theme.ink, fontFamily: theme.serif }]}>{page.title}</Text> : null}{page.blocks.map((block) => block.type === 'image' && block.uri ? <Image key={block.id} source={{ uri: mediaUri(block.uri) }} style={styles.readerImage} resizeMode="contain" /> : block.type === 'vocabulary_columns' ? <VocabularyColumnsBlock key={block.id} block={block} editable={false} /> : <FormattedText key={block.id} linkColor={theme.accent} content={block.type === 'list' ? `${block.ordered ? '1.' : '•'} ${block.text ?? ''}` : block.type === 'checklist' ? `${block.checked ? '☑' : '☐'} ${block.text ?? ''}` : block.text ?? ''} style={[styles.readerText, { color: theme.ink, fontFamily: theme.serif }, block.type === 'heading' ? [styles.readerHeading, { fontSize: block.level === 1 ? 24 : block.level === 3 ? 16 : 20 }] : null, block.type === 'quote' ? [styles.readerQuote, { borderColor: theme.accent }] : null, block.type === 'code' ? styles.readerCode : null, block.type === 'checklist' && block.checked ? { textDecorationLine: 'line-through', opacity: 0.6 } : null]} />)}</View></ScrollView>; }} />
       <View style={readerStyles.generalActions}><TouchableOpacity style={readerStyles.readEdit} onPress={() => router.push({ pathname: '/notebook/[id]/edit', params: { id: book.id, pageId: active.id } })}><Edit3 size={16} color={palette.selectedText} /><Text style={readerStyles.readEditText}>{t('edit')}</Text></TouchableOpacity><TouchableOpacity onPress={onAdd} style={readerStyles.readAdd}><Plus size={16} color={palette.accent} /><Text style={readerStyles.readAddText}>{t('newPage')}</Text></TouchableOpacity></View>
     </> : <View style={styles.empty}><BookOpen size={36} color={theme.accent} /><Text style={[styles.emptyTitle, { color: theme.ink }]}>{msg('uiNotebookIsEmpty')}</Text><Text style={[styles.emptyText, { color: theme.muted }]}>{msg('uiWriteYourFirstEntry')}</Text><TouchableOpacity onPress={onAdd} style={[styles.startButton, { backgroundColor: theme.cover }]}><Plus size={17} color={coverTextColor(theme.cover)} /><Text style={[styles.startText, { color: coverTextColor(theme.cover) }]}>{msg('uiAddFirstPage')}</Text></TouchableOpacity></View>}
     <LumiDialog visible={rename && !confirmRenameDiscard} title={t('pageTitle')} onClose={() => { if (title !== active?.title) setConfirmRenameDiscard(true); else setRename(false); }} >
@@ -207,14 +208,6 @@ function PlannerNotebookReader({ book }: { book: Notebook }) {
 }
 
 
-function FormattedText({ content, style }: { content: string; style: StyleProp<TextStyle> }) {
-  const pieces = content.split(/(\*\*[^*]+\*\*|_[^_]+_)/gu);
-  return <Text style={style}>{pieces.map((piece, index) => {
-    if (piece.startsWith('**') && piece.endsWith('**')) return <Text key={index} style={{ fontWeight: '700' }}>{piece.slice(2, -2)}</Text>;
-    if (piece.startsWith('_') && piece.endsWith('_')) return <Text key={index} style={{ fontStyle: 'italic' }}>{piece.slice(1, -1)}</Text>;
-    return <Text key={index}>{piece}</Text>;
-  })}</Text>;
-}
 
 const createReaderStyles = (palette: AppPalette) => StyleSheet.create({
   notebookCard: { borderRadius: 15, borderWidth: 1, padding: 13, marginBottom: 9 },

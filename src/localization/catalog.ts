@@ -107,6 +107,19 @@ const labels = {
   addImage: ["Сурет қосу","Добавить изображение","Add image"],
   tools: ["Құралдар","Инструменты","Tools"],
   about: ["Қолданба туралы","О приложении","About the app"],
+  linkOpenFailed: ["Сілтемені ашу мүмкін болмады","Не удалось открыть ссылку","Could not open the link"],
+  appUsage: ["Қосымшадағы белсенділік","Активность в приложении","Time in LUMI"],
+  usageToday: ["Бүгін","Сегодня","Today"],
+  usageMonthTotal: ["Айдағы барлығы","Всего за месяц","Month total"],
+  usageAverage: ["Күніне орташа","В среднем за день","Daily average"],
+  usageLess: ["Аз","Меньше","Less"],
+  usageMore: ["Көп","Больше","More"],
+  usageNoData: ["Белсенділік тіркелмеген","Активность не зафиксирована","No activity recorded"],
+  usageFuture: ["Бұл күн әлі келген жоқ","Этот день ещё не наступил","This day hasn't come yet"],
+  usageHint: ["Тек LUMI экранда ашық тұрған уақыт есептеледі. Деректер тек осы құрылғыда сақталады.","Учитывается только время, когда LUMI открыт на экране. Данные хранятся только на этом устройстве.","Only time with LUMI open on screen is counted. Data stays on this device."],
+  previousMonth: ["Алдыңғы ай","Предыдущий месяц","Previous month"],
+  nextMonth: ["Келесі ай","Следующий месяц","Next month"],
+  contentActivity: ["Жазба, жоспар және сөздік белсенділігі","Записи, задачи и повторение слов","Entries, tasks and word reviews"],
 } as const;
 export type MessageKey = keyof typeof kk | keyof typeof labels;
 // Languages with partial coverage use English for missing interface messages.

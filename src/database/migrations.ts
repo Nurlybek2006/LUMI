@@ -129,7 +129,15 @@ export const migrations: { version: number; sql: string }[] = [
       AND NOT EXISTS(SELECT 1 FROM vocabulary_entries WHERE notebook_id='diary')
       AND NOT EXISTS(SELECT 1 FROM vocabulary_notebook_languages WHERE notebook_id='diary');
   ` },
-  { version: 7, sql: 'ALTER TABLE tasks ADD COLUMN reminder_id TEXT;' }
+  { version: 7, sql: 'ALTER TABLE tasks ADD COLUMN reminder_id TEXT;' },
+  // Daily foreground time spent in LUMI. Additive only: no existing table is touched.
+  { version: 8, sql: `
+    CREATE TABLE IF NOT EXISTS app_usage_daily (
+      usage_date TEXT PRIMARY KEY NOT NULL CHECK(length(usage_date) = 10),
+      foreground_ms INTEGER NOT NULL DEFAULT 0 CHECK(foreground_ms >= 0),
+      updated_at TEXT NOT NULL
+    ) WITHOUT ROWID;
+  ` }
 ];
 
 const defaultNotebooks = [

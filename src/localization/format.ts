@@ -34,6 +34,8 @@ const patterns = {
   activityTotals: ["{0} жазба · {1} тапсырма · {2} сөз","Записей: {0} · Задач: {1} · Слов: {2}","Entries: {0} · Tasks: {1} · Words: {2}"],
   taskCount: ["{0} іс","Задач: {0}","Tasks: {0}"],
   tableRow: ["{0}, {1}-жол","{0}, строка {1}","{0}, row {1}"],
+  usageSince: ["Есеп {0} бастап жүргізіледі","Учёт ведётся с {0}","Tracked since {0}"],
+  usageDay: ["{0}: {1}","{0}: {1}","{0}: {1}"],
 } as const;
 export function formatNumber(language: string | null | undefined, value: number): string {
   const locale = language && Object.hasOwn(languages, language) ? language : 'en';

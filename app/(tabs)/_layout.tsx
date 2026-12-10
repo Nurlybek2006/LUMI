@@ -4,12 +4,15 @@ import { Pressable, View, type PressableProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CalendarCheck, Languages, Library, MoreHorizontal, PencilLine } from 'lucide-react-native';
 import { useAppAppearance } from '@/components/ui';
+import { useChrome } from '@/store/chrome';
 
 export default function TabLayout() {
   const t = useTranslation();
   const { palette } = useAppAppearance();
   const insets = useSafeAreaInsets();
-  return <Tabs backBehavior="history" screenOptions={{ headerShown: false, tabBarActiveTintColor: palette.accent, tabBarInactiveTintColor: palette.muted, tabBarStyle: { height: 58 + insets.bottom, paddingTop: 5, paddingBottom: insets.bottom, backgroundColor: palette.navigation, borderTopColor: palette.line, elevation: 0 }, tabBarLabelStyle: { fontSize: 10, fontWeight: '700' }, tabBarButton: (props) => <TabsButton {...props} /> }}>
+  // A form sheet (e.g. the task editor) uses the full height; the tab bar returns when it closes.
+  const sheetOpen = useChrome(state => state.sheets > 0);
+  return <Tabs backBehavior="history" screenOptions={{ headerShown: false, tabBarActiveTintColor: palette.accent, tabBarInactiveTintColor: palette.muted, tabBarStyle: sheetOpen ? { display: 'none' } : { height: 58 + insets.bottom, paddingTop: 5, paddingBottom: insets.bottom, backgroundColor: palette.navigation, borderTopColor: palette.line, elevation: 0 }, tabBarLabelStyle: { fontSize: 10, fontWeight: '700' }, tabBarButton: (props) => <TabsButton {...props} /> }}>
     <Tabs.Screen name="index" options={{ title: t('shelf'), tabBarIcon: ({ color, size, focused }) => <TabIcon size={size} focused={focused}><Library color={color} size={size} /></TabIcon> }} />
     <Tabs.Screen name="editor" options={{ title: t('editor'), tabBarIcon: ({ color, size, focused }) => <TabIcon size={size} focused={focused}><PencilLine color={color} size={size} /></TabIcon> }} />
     <Tabs.Screen name="journal" options={{ href: null }} />

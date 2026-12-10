@@ -2,9 +2,11 @@ import { countLabel, formatMessage } from './format.ts';
 import { useCallback } from 'react';
 import { create } from 'zustand';
 import { translate, type Language, type MessageKey } from './catalog.ts';
+import { FALLBACK_LANGUAGE } from './systemLanguage.ts';
 
 export const useLanguage = create<{ language:Language; select:(language:Language)=>void }>(set => ({
-  language:'kk', select: language => set({language})
+  // Replaced at startup by the saved choice or the device language (see app/_layout.tsx).
+  language:FALLBACK_LANGUAGE, select: language => set({language})
 }));
 export function useTranslation() {
   const language = useLanguage(s=>s.language);

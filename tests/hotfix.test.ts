@@ -5,6 +5,7 @@ import { SaveQueue } from '../src/services/autosave.ts';
 import { isExternalActivityActive, withExternalActivity } from '../src/services/externalActivity.ts';
 import { DEFAULT_AUTO_LOCK_MINUTES, shouldAutoLockAfterBackground } from '../src/services/lockPolicy.ts';
 import { normalizeVocabularyTranslations } from '../src/utils/vocabulary.ts';
+import { useLanguage } from '../src/localization/useLanguage.ts';
 import { contrastRatio, paletteFor, resolveAppearance } from '../src/services/appearance.ts';
 import { PageTurnGate, clampPageIndex, effectivePageAnimation, nextPageIndex, resolveNotebookPageIndex, resolvePageIndex, shouldCommitPageTurn, swipeDirection } from '../src/utils/pageTurn.ts';
 import { monthGrid, moveCalendarSelection, shiftMonth, visibleCalendarDates, weekStart } from '../src/utils/calendar.ts';
@@ -239,6 +240,7 @@ test('editor tab routes each notebook kind explicitly and missing notebooks show
 });
 
 test('vocabulary translation drafts accept three and four languages, reject duplicates, and retain existing IDs', () => {
+  useLanguage.getState().select('kk'); // UI language now follows the device; these messages are asserted in Kazakh.
   const three = normalizeVocabularyTranslations([
     { id: 'kk-id', languageCode: 'KK', value: 'алма' },
     { id: 'ru-id', languageCode: 'ru', value: 'яблоко' },

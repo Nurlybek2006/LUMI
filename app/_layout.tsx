@@ -1,5 +1,7 @@
 import { currentMessage as msg, useLanguage, useTranslation } from '@/localization/useLanguage';
-import { languages, type Language } from '@/localization/catalog';
+import { initialLanguage, LANGUAGE_SETTING_KEY, resolveDeviceLanguage } from '@/localization/systemLanguage';
+import { deviceLocales } from '@/localization/deviceLocale';
+import { startUsageTracking } from '@/services/usageTracking';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Modal, ScrollView, useColorScheme } from 'react-native';
 import * as Notifications from 'expo-notifications';
@@ -22,13 +24,14 @@ import { paletteFor, resolveAppearance, type AppearanceMode } from '@/services/a
 import { LockKeyhole } from 'lucide-react-native';
 
 void SplashScreen.preventAutoHideAsync();
+// Show the device language from the first frame; a saved manual choice is applied before the UI is revealed.
+useLanguage.getState().select(resolveDeviceLanguage(deviceLocales()));
 
 function AppGate() {
   const t = useTranslation();
   const db = useSQLiteContext();
   const router = useRouter();
   useEffect(() => {
-    void readSetting(db,'ui_language').then(value => { if (value && Object.hasOwn(languages,value)) useLanguage.getState().select(value as Language); });
     const sync = () => { void syncTaskReminders(db).catch(() => {}); };
     sync();
     const sub = AppState.addEventListener('change', state => { if (state === 'active') sync(); });
@@ -82,12 +85,16 @@ function AppGate() {
     void readSetting(db, 'appearance_mode').then((value) => { if (value === 'light' || value === 'dark' || value === 'system') { setGlobalColorTokens(paletteFor(value, systemScheme === 'dark')); setAppearanceMode(value); } });
   }, [db, systemScheme]);
 
+  useEffect(() => startUsageTracking(db), [db]);
+
   useEffect(() => {
-    void Promise.all([hasPin(), biometricEnabled()]).then(([exists, biometric]) => {
+    const language = readSetting(db, LANGUAGE_SETTING_KEY).then(saved => initialLanguage(saved, deviceLocales()), () => resolveDeviceLanguage(deviceLocales()));
+    void language.then(value => useLanguage.getState().select(value));
+    void Promise.all([hasPin(), biometricEnabled(), language]).then(([exists, biometric]) => {
       if (exists) useSession.getState().lock();
       setBiometricReady(biometric); setInitialized(true);
     }).catch(() => { useSession.getState().lock(); setInitialized(true); });
-  }, []);
+  }, [db]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {

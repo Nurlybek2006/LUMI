@@ -3,7 +3,7 @@
     "name": "LUMI",
     "slug": "lumi-personal-universe",
     "scheme": "lumi",
-    "version": "2.1.0",
+    "version": "2.2.1",
     "orientation": "portrait",
     "android": {
       "icon": "./assets/images/lumi-icon.png",
@@ -14,7 +14,7 @@
       },
       "softwareKeyboardLayoutMode": "resize",
       "package": "app.lumi.journal",
-      "versionCode": 5,
+      "versionCode": 6,
       "allowBackup": false
     },
     "plugins": [
