@@ -4,6 +4,7 @@ import { randomUUID } from 'expo-crypto';
 import { localDate, longestStreak, wordCount, writingStreak } from '@/utils/core';
 import { resolveNotebookPageId } from '@/services/pageAutosave';
 import type { Entry, EntryBlock, Notebook, NotebookPage, NotebookType, PlannerTask, VocabularyWord } from '@/types/models';
+import { matchesVocabularySearch } from '@/utils/vocabulary';
 
 const id = (): string => randomUUID();
 const now = (): string => new Date().toISOString();
@@ -166,9 +167,8 @@ export type VocabularySort = 'due' | 'alphabetical' | 'newest';
 export async function listWords(db: SQLite.SQLiteDatabase, query = '', sort: VocabularySort = 'due', notebookId?: string, includeUnassigned = true): Promise<VocabularyWord[]> {
   const ordering = sort === 'alphabetical' ? 'w.source COLLATE NOCASE, w.translation COLLATE NOCASE' : sort === 'newest' ? 'w.created_at DESC, w.source COLLATE NOCASE' : 'w.favorite DESC, w.next_review, w.created_at DESC';
   const scope = notebookId ? (includeUnassigned ? '(ve.notebook_id=? OR ve.notebook_id IS NULL)' : 've.notebook_id=?') : '1=1';
-  const rows = query.trim()
-    ? await db.getAllAsync<WordRow>(`SELECT w.*,ve.notebook_id AS vocabulary_notebook_id,ve.tags_json AS vocabulary_tags_json FROM vocabulary_words w LEFT JOIN vocabulary_entries ve ON ve.id=w.id WHERE ${scope} AND (w.source LIKE ? OR w.translation LIKE ? OR EXISTS(SELECT 1 FROM vocabulary_translations vt WHERE vt.entry_id=w.id AND vt.value LIKE ?)) ORDER BY ${ordering}`, ...(notebookId ? [notebookId] : []), `%${query}%`, `%${query}%`, `%${query}%`)
-    : await db.getAllAsync<WordRow>(`SELECT w.*,ve.notebook_id AS vocabulary_notebook_id,ve.tags_json AS vocabulary_tags_json FROM vocabulary_words w LEFT JOIN vocabulary_entries ve ON ve.id=w.id WHERE ${scope} ORDER BY ${ordering}`, ...(notebookId ? [notebookId] : []));
+  // Search is applied after the translations are attached: SQLite LIKE folds only ASCII case.
+  const rows = await db.getAllAsync<WordRow>(`SELECT w.*,ve.notebook_id AS vocabulary_notebook_id,ve.tags_json AS vocabulary_tags_json FROM vocabulary_words w LEFT JOIN vocabulary_entries ve ON ve.id=w.id WHERE ${scope} ORDER BY ${ordering}`, ...(notebookId ? [notebookId] : []));
   const words = rows.map(wordModel); const translationsByWord = new Map<string, VocabularyWord['translations']>();
   for (let offset = 0; offset < words.length; offset += 900) {
     const batch = words.slice(offset, offset + 900); if (!batch.length) continue;
@@ -189,7 +189,7 @@ export async function listWords(db: SQLite.SQLiteDatabase, query = '', sort: Voc
       word.targetLanguage = word.translations[1]?.languageCode ?? word.targetLanguage;
     }
   }
-  return words;
+  return query.trim() ? words.filter((word) => matchesVocabularySearch(word, query)) : words;
 }
 export async function saveWord(db: SQLite.SQLiteDatabase, input: Partial<VocabularyWord> & Pick<VocabularyWord, 'source' | 'translation'>): Promise<void> {
   const wordId = input.id ?? id(); const date = localDate();
@@ -211,44 +211,58 @@ export async function saveWord(db: SQLite.SQLiteDatabase, input: Partial<Vocabul
   for (let index = 0; index < pair.length; index += 1) { const item = pair[index]!; await db.runAsync('INSERT INTO vocabulary_translations(id,entry_id,language_code,value,display_order) VALUES(?,?,?,?,?)', `${wordId}:legacy:${item.languageCode}`, wordId, item.languageCode, item.value, index); }
   });
 }
-export async function saveMultilingualWord(db: SQLite.SQLiteDatabase, input: { id?: string; notebookId?: string; translations: { id?: string; languageCode: string; value: string }[]; example?: string; exampleTranslation?: string; notes?: string; tags?: string[]; favorite?: boolean; learned?: boolean; repetitions?: number; nextReview?: string; createdAt?: string }): Promise<string> {
+export type MultilingualWordInput = { id?: string; notebookId?: string; translations: { id?: string; languageCode: string; value: string }[]; example?: string; exampleTranslation?: string; notes?: string; tags?: string[]; favorite?: boolean; learned?: boolean; repetitions?: number; nextReview?: string; createdAt?: string };
+type PreparedWord = { input: MultilingualWordInput; clean: { id?: string; languageCode: string; value: string }[]; wordId: string };
+function prepareMultilingualWord(input: MultilingualWordInput): PreparedWord {
   const clean = input.translations.map((item) => ({ ...(item.id ? { id: item.id } : {}), languageCode: item.languageCode.trim().normalize('NFKC').toLowerCase(), value: item.value.trim() })).filter((item) => item.languageCode && item.value);
   if (clean.length < 2) throw new Error(msg('twoWords'));
   if (new Set(clean.map((item) => item.languageCode)).size !== clean.length) throw new Error(msg('duplicateLanguage'));
-  const wordId = input.id ?? id(); const timestamp = now(); const date = localDate(); const first = clean[0]!; const second = clean[1]!;
-  await db.withTransactionAsync(async () => {
-    const existing = await db.getFirstAsync<{ example: string; example_translation: string; notes: string; favorite: number; learned: number; repetitions: number; next_review: string; created_at: string; notebook_id: string | null; tags_json: string }>(
-      `SELECT w.example,w.example_translation,w.notes,w.favorite,w.learned,w.repetitions,w.next_review,w.created_at,ve.notebook_id,ve.tags_json
-       FROM vocabulary_words w LEFT JOIN vocabulary_entries ve ON ve.id=w.id WHERE w.id=?`, wordId);
-    const existingTranslations = await db.getAllAsync<{ id: string; language_code: string }>('SELECT id,language_code FROM vocabulary_translations WHERE entry_id=?', wordId);
-    const existingByLanguage = new Map(existingTranslations.map((item) => [item.language_code, item.id]));
-    const example = input.example ?? existing?.example ?? '';
-    const exampleTranslation = input.exampleTranslation ?? existing?.example_translation ?? '';
-    const notes = input.notes ?? existing?.notes ?? '';
-    const favorite = input.favorite ?? Boolean(existing?.favorite);
-    const learned = input.learned ?? Boolean(existing?.learned);
-    const repetitions = input.repetitions ?? existing?.repetitions ?? 0;
-    const nextReview = input.nextReview ?? existing?.next_review ?? date;
-    const createdAt = input.createdAt ?? existing?.created_at ?? timestamp;
-    const notebookId = input.notebookId ?? existing?.notebook_id ?? null;
-    const tags = input.tags ?? (existing?.tags_json ? JSON.parse(existing.tags_json) as string[] : []);
-    await db.runAsync(`INSERT INTO vocabulary_words(id,source,translation,source_language,target_language,example,example_translation,notes,favorite,learned,repetitions,next_review,created_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET source=excluded.source,translation=excluded.translation,source_language=excluded.source_language,
-      target_language=excluded.target_language,example=excluded.example,example_translation=excluded.example_translation,notes=excluded.notes,favorite=excluded.favorite,learned=excluded.learned`,
-      wordId, first.value, second.value, first.languageCode, second.languageCode, example, exampleTranslation, notes, favorite ? 1 : 0, learned ? 1 : 0, repetitions, nextReview, createdAt);
-    await db.runAsync(`INSERT INTO vocabulary_entries(id,notebook_id,example,example_translation,notes,tags_json,favorite,learned,repetitions,next_review,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET notebook_id=excluded.notebook_id,example=excluded.example,example_translation=excluded.example_translation,
-      notes=excluded.notes,tags_json=excluded.tags_json,favorite=excluded.favorite,learned=excluded.learned,updated_at=excluded.updated_at`, wordId, notebookId, example, exampleTranslation, notes, JSON.stringify(tags), favorite ? 1 : 0, learned ? 1 : 0, repetitions, nextReview, createdAt, timestamp);
-    const retainedLanguages = new Set(clean.map((item) => item.languageCode));
-    for (const item of existingTranslations) if (!retainedLanguages.has(item.language_code)) await db.runAsync('DELETE FROM vocabulary_translations WHERE id=?', item.id);
-    for (let index = 0; index < clean.length; index += 1) {
-      const item = clean[index]!;
-      const translationId = existingByLanguage.get(item.languageCode) ?? item.id ?? `${wordId}:lang:${item.languageCode}`;
-      await db.runAsync(`INSERT INTO vocabulary_translations(id,entry_id,language_code,value,display_order) VALUES(?,?,?,?,?)
-        ON CONFLICT(entry_id,language_code) DO UPDATE SET value=excluded.value,display_order=excluded.display_order`, translationId, wordId, item.languageCode, item.value, index);
-    }
-  });
-  return wordId;
+  return { input, clean, wordId: input.id ?? id() };
+}
+/** Writes one validated entry; callers own the transaction. */
+async function writeMultilingualWord(db: SQLite.SQLiteDatabase, { input, clean, wordId }: PreparedWord): Promise<void> {
+  const timestamp = now(); const date = localDate(); const first = clean[0]!; const second = clean[1]!;
+  const existing = await db.getFirstAsync<{ example: string; example_translation: string; notes: string; favorite: number; learned: number; repetitions: number; next_review: string; created_at: string; notebook_id: string | null; tags_json: string }>(
+    `SELECT w.example,w.example_translation,w.notes,w.favorite,w.learned,w.repetitions,w.next_review,w.created_at,ve.notebook_id,ve.tags_json
+     FROM vocabulary_words w LEFT JOIN vocabulary_entries ve ON ve.id=w.id WHERE w.id=?`, wordId);
+  const existingTranslations = await db.getAllAsync<{ id: string; language_code: string }>('SELECT id,language_code FROM vocabulary_translations WHERE entry_id=?', wordId);
+  const existingByLanguage = new Map(existingTranslations.map((item) => [item.language_code, item.id]));
+  const example = input.example ?? existing?.example ?? '';
+  const exampleTranslation = input.exampleTranslation ?? existing?.example_translation ?? '';
+  const notes = input.notes ?? existing?.notes ?? '';
+  const favorite = input.favorite ?? Boolean(existing?.favorite);
+  const learned = input.learned ?? Boolean(existing?.learned);
+  const repetitions = input.repetitions ?? existing?.repetitions ?? 0;
+  const nextReview = input.nextReview ?? existing?.next_review ?? date;
+  const createdAt = input.createdAt ?? existing?.created_at ?? timestamp;
+  const notebookId = input.notebookId ?? existing?.notebook_id ?? null;
+  const tags = input.tags ?? (existing?.tags_json ? JSON.parse(existing.tags_json) as string[] : []);
+  await db.runAsync(`INSERT INTO vocabulary_words(id,source,translation,source_language,target_language,example,example_translation,notes,favorite,learned,repetitions,next_review,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET source=excluded.source,translation=excluded.translation,source_language=excluded.source_language,
+    target_language=excluded.target_language,example=excluded.example,example_translation=excluded.example_translation,notes=excluded.notes,favorite=excluded.favorite,learned=excluded.learned`,
+    wordId, first.value, second.value, first.languageCode, second.languageCode, example, exampleTranslation, notes, favorite ? 1 : 0, learned ? 1 : 0, repetitions, nextReview, createdAt);
+  await db.runAsync(`INSERT INTO vocabulary_entries(id,notebook_id,example,example_translation,notes,tags_json,favorite,learned,repetitions,next_review,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET notebook_id=excluded.notebook_id,example=excluded.example,example_translation=excluded.example_translation,
+    notes=excluded.notes,tags_json=excluded.tags_json,favorite=excluded.favorite,learned=excluded.learned,updated_at=excluded.updated_at`, wordId, notebookId, example, exampleTranslation, notes, JSON.stringify(tags), favorite ? 1 : 0, learned ? 1 : 0, repetitions, nextReview, createdAt, timestamp);
+  const retainedLanguages = new Set(clean.map((item) => item.languageCode));
+  for (const item of existingTranslations) if (!retainedLanguages.has(item.language_code)) await db.runAsync('DELETE FROM vocabulary_translations WHERE id=?', item.id);
+  for (let index = 0; index < clean.length; index += 1) {
+    const item = clean[index]!;
+    const translationId = existingByLanguage.get(item.languageCode) ?? item.id ?? `${wordId}:lang:${item.languageCode}`;
+    await db.runAsync(`INSERT INTO vocabulary_translations(id,entry_id,language_code,value,display_order) VALUES(?,?,?,?,?)
+      ON CONFLICT(entry_id,language_code) DO UPDATE SET value=excluded.value,display_order=excluded.display_order`, translationId, wordId, item.languageCode, item.value, index);
+  }
+}
+export async function saveMultilingualWord(db: SQLite.SQLiteDatabase, input: MultilingualWordInput): Promise<string> {
+  const prepared = prepareMultilingualWord(input);
+  await db.withTransactionAsync(() => writeMultilingualWord(db, prepared));
+  return prepared.wordId;
+}
+/** Saves many entries in one transaction: every row is validated first, and a failure saves none. */
+export async function saveMultilingualWords(db: SQLite.SQLiteDatabase, inputs: readonly MultilingualWordInput[]): Promise<string[]> {
+  const prepared = inputs.map(prepareMultilingualWord);
+  await db.withTransactionAsync(async () => { for (const item of prepared) await writeMultilingualWord(db, item); });
+  return prepared.map((item) => item.wordId);
 }
 export async function listVocabularyLanguages(db: SQLite.SQLiteDatabase, notebookId: string): Promise<string[]> {
   const configured = await db.getAllAsync<{ language_code: string }>('SELECT language_code FROM vocabulary_notebook_languages WHERE notebook_id=? ORDER BY display_order,language_code', notebookId);

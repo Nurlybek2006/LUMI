@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState, type PropsWithChildren, type ReactNode } from 'react';
-import { BackHandler, Dimensions, Keyboard, LayoutAnimation, Platform, Pressable, ScrollView, StyleSheet, Text, View, type HostInstance, type KeyboardEvent } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef, type PropsWithChildren, type ReactNode } from 'react';
+import { BackHandler, Dimensions, Keyboard, LayoutAnimation, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type HostInstance, type KeyboardEvent, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@/localization/useLanguage';
 import { useAppAppearance } from '@/components/ui';
 import { useChrome } from '@/store/chrome';
-import { keyboardOverlap, sheetHeight, type KeyboardFrame, type SheetFrame } from '@/utils/keyboardInset';
+import { keyboardOverlap, revealOffset, sheetHeight, type KeyboardFrame, type SheetFrame } from '@/utils/keyboardInset';
 
-type Props = PropsWithChildren<{ visible: boolean; title: string; onClose: () => void; dismissible?: boolean; footer?: ReactNode }>;
+type Props = PropsWithChildren<{ visible: boolean; title: string; onClose: () => void; dismissible?: boolean; footer?: ReactNode; size?: 'regular' | 'tall' }>;
 
 /**
  * Keyboard-aware form sheet rendered inside the screen (not in a native Modal window).
@@ -17,7 +17,7 @@ export function KeyboardSheet(props: Props) {
   return props.visible ? <OpenSheet {...props} /> : null;
 }
 
-function OpenSheet({ title, onClose, dismissible = true, footer, children }: Props) {
+function OpenSheet({ title, onClose, dismissible = true, footer, size = 'regular', children }: Props) {
   const t = useTranslation();
   const { palette } = useAppAppearance();
   const insets = useSafeAreaInsets();
@@ -27,6 +27,8 @@ function OpenSheet({ title, onClose, dismissible = true, footer, children }: Pro
     const metrics = Keyboard.metrics();
     return metrics ? { screenY: metrics.screenY, height: metrics.height } : null;
   });
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrollOffset = useRef(0);
   const close = useRef(onClose);
   const canDismiss = useRef(dismissible);
   useEffect(() => { close.current = onClose; canDismiss.current = dismissible; }, [onClose, dismissible]);
@@ -56,7 +58,19 @@ function OpenSheet({ title, onClose, dismissible = true, footer, children }: Pro
     setFrame(current => current.y === y && current.height === height ? current : { y, height });
   });
   const overlap = keyboardOverlap(frame, keyboard, Dimensions.get('screen').height, insets.bottom, Platform.OS === 'android');
-  const height = sheetHeight(frame.height, overlap, insets.top);
+  const height = sheetHeight(frame.height, overlap, insets.top, size === 'tall' ? 0.9 : 0.72);
+  // When the keyboard shrinks the sheet, keep the field being edited inside the visible scroll area.
+  const revealFocused = (event: LayoutChangeEvent) => {
+    const viewportHeight = event.nativeEvent.layout.height;
+    const input = TextInput.State.currentlyFocusedInput();
+    const content = scroll.current?.getInnerViewRef();
+    if (!input || !content || !Keyboard.isVisible()) return;
+    input.measureLayout(content, (_x, y, _w, fieldHeight) => {
+      const target = revealOffset({ y, height: fieldHeight }, { offset: scrollOffset.current, height: viewportHeight });
+      if (target !== null) scroll.current?.scrollTo({ y: target, animated: true });
+    }, () => undefined);
+  };
+  const trackScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => { scrollOffset.current = event.nativeEvent.contentOffset.y; };
   const backdropPress = () => {
     if (Keyboard.isVisible()) { Keyboard.dismiss(); return; }
     if (dismissible) onClose();
@@ -69,7 +83,7 @@ function OpenSheet({ title, onClose, dismissible = true, footer, children }: Pro
         <View style={[styles.handle, { backgroundColor: palette.line }]} />
         <Text accessibilityRole="header" style={[styles.title, { color: palette.ink }]}>{title}</Text>
       </Pressable>
-      <ScrollView style={styles.body} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator>
+      <ScrollView ref={scroll} onLayout={revealFocused} onScroll={trackScroll} scrollEventThrottle={32} style={styles.body} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator>
         {children}
       </ScrollView>
       {footer ? <View style={[styles.footer, { borderTopColor: palette.line, paddingBottom: overlap > 0 ? 12 : Math.max(12, insets.bottom + 10) }]}>{footer}</View> : null}

@@ -1,7 +1,7 @@
 import { format, currentMessage as msg, useTranslation } from '@/localization/useLanguage';
 import type { Palette as AppPalette } from '@/services/appearance';
 import { useCallback, useEffect, useState } from 'react';
-import { Text, View, Alert, StyleSheet, TouchableOpacity } from 'react-native';
+import { Text, View, Alert, Pressable, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -12,6 +12,7 @@ import { listWords, reviewWord } from '@/database/repository';
 import { readSetting } from '@/database/settings';
 import { addLocalDays, localDate, nextReview } from '@/utils/core';
 import type { VocabularyWord } from '@/types/models';
+import { flashcardFaces } from '@/utils/vocabulary';
 
 export default function ReviewScreen() {
   const t = useTranslation();
@@ -28,6 +29,10 @@ export default function ReviewScreen() {
   const offset = useSharedValue(0);
   const scale = useSharedValue(1);
   const card = queue[index];
+  const faces = card ? flashcardFaces(card) : null;
+  const languageName = (code: string) => ({ en: msg('uiEnglish'), kk: msg('uiKazakh'), ru: msg('uiRussian') } as Record<string, string>)[code.trim().toLowerCase()] ?? code.trim().toUpperCase();
+  // Fewer answers get the large flashcard type; many answers shrink so they stay readable in one card.
+  const answerSize = !faces || faces.back.length <= 1 ? styles.answerLarge : faces.back.length <= 3 ? styles.answerMedium : styles.answerSmall;
 
   const load = useCallback(async () => {
     const [all, motion] = await Promise.all([listWords(db), readSetting(db, 'reduced_motion')]);
@@ -42,7 +47,8 @@ export default function ReviewScreen() {
     setShowBack(false);
     if (direction < 0) setIndex((value) => Math.max(0, value - 1)); else setIndex((value) => Math.min(queue.length - 1, value + 1));
   };
-  const pan = Gesture.Pan().onEnd((event) => {
+  // Horizontal swipes change cards; vertical drags are left to the answer list when it scrolls.
+  const pan = Gesture.Pan().activeOffsetX([-20, 20]).failOffsetY([-14, 14]).onEnd((event) => {
     if (event.translationX < -55) {
       // Reanimated shared values are intentionally mutable inside gesture callbacks.
       // eslint-disable-next-line react-hooks/immutability -- Reanimated gesture state is mutable by design.
@@ -73,12 +79,23 @@ export default function ReviewScreen() {
       <View style={styles.sessionProgress}><View style={[styles.progressBar, { width: `${Math.max(3, Math.round((reviewed / Math.max(1, reviewed + queue.length)) * 100))}%` }]} /></View>
       <View style={styles.cardArea}><GestureDetector gesture={pan}><Animated.View style={[styles.flashcard, { backgroundColor: palette.cardBackground, borderColor: palette.border }, animatedStyle]}>
         <View style={styles.cardTop}><Text style={styles.cardLabel}>{showBack ? msg('uiTranslation') : msg('uiWord')}</Text><Text style={styles.cardCount}>{index + 1} / {queue.length}</Text></View>
-        <TouchableOpacity activeOpacity={0.92} onPress={flipCard} style={styles.cardFace}>
-          <Text style={styles.word}>{showBack ? card.translation : card.source}</Text>
-          {showBack && card.example ? <Text style={styles.example}>“{card.example}”{card.exampleTranslation ? `\n${card.exampleTranslation}` : ''}</Text> : null}
-          {showBack && card.notes ? <Text style={styles.notes}>{card.notes}</Text> : null}
-          <View style={styles.flipHint}><RotateCcw size={14} color={palette.muted} /><Text style={styles.flipText}>{msg('uiTapToFlip')}</Text></View>
-        </TouchableOpacity>
+        <ScrollView style={styles.cardScroll} contentContainerStyle={styles.cardScrollContent} showsVerticalScrollIndicator={Boolean(showBack && faces && faces.back.length > 3)}>
+          <Pressable onPress={flipCard} style={styles.cardFace} accessibilityRole="button" accessibilityHint={msg('uiTapToFlip')}>
+            {!showBack ? <>
+              <Text style={styles.faceLanguage}>{languageName(faces?.front.languageCode ?? card.sourceLanguage)}</Text>
+              <Text style={styles.word}>{faces?.front.value ?? card.source}</Text>
+            </> : <>
+              <Text style={styles.question}>{faces?.front.value ?? card.source}</Text>
+              {faces?.back.length ? faces.back.map((item) => <View key={item.key} style={styles.answerRow}>
+                <Text style={styles.faceLanguage}>{languageName(item.languageCode)}</Text>
+                <Text style={[styles.answer, answerSize]}>{item.value}</Text>
+              </View>) : <Text style={styles.notes}>{card.translation || msg('uiNoOtherTranslations')}</Text>}
+              {card.example ? <Text style={styles.example}>“{card.example}”{card.exampleTranslation ? `\n${card.exampleTranslation}` : ''}</Text> : null}
+              {card.notes ? <Text style={styles.notes}>{card.notes}</Text> : null}
+            </>}
+          </Pressable>
+        </ScrollView>
+        <View style={styles.flipHint} pointerEvents="none"><RotateCcw size={14} color={palette.muted} /><Text style={styles.flipText}>{msg('uiTapToFlip')}</Text></View>
       </Animated.View></GestureDetector></View>
       <View style={styles.navRow}><TouchableOpacity onPress={() => advance(-1)} disabled={index === 0} style={styles.nav}><ArrowLeft size={18} color={index === 0 ? palette.disabledText : palette.ink} /><Text style={[styles.navText, index === 0 ? { color: palette.secondaryText } : null]}>{t('previous')}</Text></TouchableOpacity><TouchableOpacity onPress={() => advance(1)} disabled={index >= queue.length - 1} style={styles.nav}><Text style={[styles.navText, index >= queue.length - 1 ? { color: palette.secondaryText } : null]}>{t('next')}</Text><ArrowRight size={18} color={index >= queue.length - 1 ? palette.disabledText : palette.ink} /></TouchableOpacity></View>
       <View style={styles.answers}><TouchableOpacity onPress={() => void answer(false)} style={styles.again}><RotateCcw size={17} color={palette.accentForeground} /><Text style={styles.againText}>{msg('uiThatWasDifficult')}</Text><Text style={styles.interval}>{msg('ui1Day')}</Text></TouchableOpacity><TouchableOpacity onPress={() => void answer(true)} style={styles.remembered}><Check size={18} color={palette.onAccent} /><Text style={styles.rememberedText}>{msg('uiRemembered')}</Text><Text style={styles.intervalLight}>{addLocalDays(localDate(), Math.min(30, [1, 3, 7, 14, 30][Math.min(card.repetitions, 4)] ?? 30))}</Text></TouchableOpacity></View>
@@ -87,5 +104,5 @@ export default function ReviewScreen() {
   </AppScreen>;
 }
 
-const createStyles = (palette: AppPalette) => StyleSheet.create({ content: { paddingHorizontal: 18 }, close: { width: 40, height: 40, backgroundColor: palette.iconContainer, borderRadius: 14, alignItems: 'center', justifyContent: 'center' }, loading: { color: palette.muted, marginTop: 25, textAlign: 'center' }, sessionProgress: { height: 5, backgroundColor: palette.iconContainer, borderRadius: 4, marginTop: 10, overflow: 'hidden' }, progressBar: { height: '100%', backgroundColor: palette.accent, borderRadius: 4 }, cardArea: { flex: 1, justifyContent: 'center', paddingVertical: 18 }, flashcard: { minHeight: 360, backgroundColor: palette.paper, borderRadius: 25, borderWidth: 1, borderColor: palette.border, padding: 22, shadowColor: '#594A3A', shadowOpacity: 0.13, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 4 }, cardTop: { flexDirection: 'row', justifyContent: 'space-between' }, cardLabel: { color: palette.secondaryText, letterSpacing: 2, fontSize: 10, fontWeight: '700' }, cardCount: { color: palette.muted, fontSize: 11 }, cardFace: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 }, word: { color: palette.ink, fontFamily: 'serif', fontSize: 31, fontWeight: '700', textAlign: 'center' }, example: { color: palette.secondaryText, fontFamily: 'serif', fontStyle: 'italic', fontSize: 15, lineHeight: 24, textAlign: 'center', marginTop: 22 }, notes: { color: palette.muted, textAlign: 'center', fontSize: 12, marginTop: 14 }, flipHint: { flexDirection: 'row', alignItems: 'center', gap: 6, position: 'absolute', bottom: 4 }, flipText: { color: palette.muted, fontSize: 11 }, navRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 14 }, nav: { flexDirection: 'row', alignItems: 'center', gap: 7, padding: 9 }, navText: { color: palette.ink, fontSize: 12, fontWeight: '700' }, answers: { flexDirection: 'row', gap: 10 }, again: { flex: 1, backgroundColor: palette.iconContainer, borderRadius: 15, paddingVertical: 13, alignItems: 'center', gap: 5 }, againText: { color: palette.accentForeground, fontWeight: '700', fontSize: 12 }, interval: { color: palette.accentForeground, fontSize: 10 }, remembered: { flex: 1, backgroundColor: palette.success, borderRadius: 15, paddingVertical: 13, alignItems: 'center', gap: 5 }, rememberedText: { color: palette.onAccent, fontWeight: '700', fontSize: 12 }, intervalLight: { color: palette.onAccent, fontSize: 10 }, tip: { color: palette.secondaryText, fontSize: 10, textAlign: 'center', marginTop: 12, marginBottom: 13 }, doneWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 }, doneIcon: { width: 67, height: 67, borderRadius: 24, backgroundColor: palette.iconContainer, alignItems: 'center', justifyContent: 'center' }, doneTitle: { color: palette.ink, fontFamily: 'serif', fontSize: 25, fontWeight: '700', marginTop: 18 }, doneBody: { color: palette.muted, fontSize: 14, textAlign: 'center', marginTop: 9, lineHeight: 21 }, summary: { backgroundColor: palette.iconContainer, borderRadius: 13, padding: 13, marginTop: 21 }, summaryText: { color: palette.muted, fontSize: 11 }, doneButton: { backgroundColor: palette.ink, paddingHorizontal: 24, paddingVertical: 14, borderRadius: 14, marginTop: 22 }, doneButtonText: { color: palette.selectedText, fontWeight: '700' }
+const createStyles = (palette: AppPalette) => StyleSheet.create({ content: { paddingHorizontal: 18 }, close: { width: 40, height: 40, backgroundColor: palette.iconContainer, borderRadius: 14, alignItems: 'center', justifyContent: 'center' }, loading: { color: palette.muted, marginTop: 25, textAlign: 'center' }, sessionProgress: { height: 5, backgroundColor: palette.iconContainer, borderRadius: 4, marginTop: 10, overflow: 'hidden' }, progressBar: { height: '100%', backgroundColor: palette.accent, borderRadius: 4 }, cardArea: { flex: 1, justifyContent: 'center', paddingVertical: 18 }, flashcard: { minHeight: 360, backgroundColor: palette.paper, borderRadius: 25, borderWidth: 1, borderColor: palette.border, padding: 22, shadowColor: '#594A3A', shadowOpacity: 0.13, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 4 }, cardTop: { flexDirection: 'row', justifyContent: 'space-between' }, cardLabel: { color: palette.secondaryText, letterSpacing: 2, fontSize: 10, fontWeight: '700' }, cardCount: { color: palette.muted, fontSize: 11 }, cardScroll: { flex: 1, marginTop: 8 }, cardScrollContent: { flexGrow: 1 }, cardFace: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingTop: 8, paddingBottom: 30 }, faceLanguage: { color: palette.muted, fontSize: 10, fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase', textAlign: 'center', marginBottom: 6 }, question: { color: palette.secondaryText, fontFamily: 'serif', fontSize: 16, textAlign: 'center', marginBottom: 14 }, answerRow: { alignSelf: 'stretch', alignItems: 'center', paddingVertical: 9, borderTopWidth: StyleSheet.hairlineWidth, borderColor: palette.line }, answer: { color: palette.ink, fontFamily: 'serif', fontWeight: '700', textAlign: 'center' }, answerLarge: { fontSize: 29, lineHeight: 37 }, answerMedium: { fontSize: 23, lineHeight: 30 }, answerSmall: { fontSize: 18, lineHeight: 24 }, word: { color: palette.ink, fontFamily: 'serif', fontSize: 31, fontWeight: '700', textAlign: 'center' }, example: { color: palette.secondaryText, fontFamily: 'serif', fontStyle: 'italic', fontSize: 15, lineHeight: 24, textAlign: 'center', marginTop: 22 }, notes: { color: palette.muted, textAlign: 'center', fontSize: 12, marginTop: 14 }, flipHint: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingTop: 6 }, flipText: { color: palette.muted, fontSize: 11 }, navRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 14 }, nav: { flexDirection: 'row', alignItems: 'center', gap: 7, padding: 9 }, navText: { color: palette.ink, fontSize: 12, fontWeight: '700' }, answers: { flexDirection: 'row', gap: 10 }, again: { flex: 1, backgroundColor: palette.iconContainer, borderRadius: 15, paddingVertical: 13, alignItems: 'center', gap: 5 }, againText: { color: palette.accentForeground, fontWeight: '700', fontSize: 12 }, interval: { color: palette.accentForeground, fontSize: 10 }, remembered: { flex: 1, backgroundColor: palette.success, borderRadius: 15, paddingVertical: 13, alignItems: 'center', gap: 5 }, rememberedText: { color: palette.onAccent, fontWeight: '700', fontSize: 12 }, intervalLight: { color: palette.onAccent, fontSize: 10 }, tip: { color: palette.secondaryText, fontSize: 10, textAlign: 'center', marginTop: 12, marginBottom: 13 }, doneWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 }, doneIcon: { width: 67, height: 67, borderRadius: 24, backgroundColor: palette.iconContainer, alignItems: 'center', justifyContent: 'center' }, doneTitle: { color: palette.ink, fontFamily: 'serif', fontSize: 25, fontWeight: '700', marginTop: 18 }, doneBody: { color: palette.muted, fontSize: 14, textAlign: 'center', marginTop: 9, lineHeight: 21 }, summary: { backgroundColor: palette.iconContainer, borderRadius: 13, padding: 13, marginTop: 21 }, summaryText: { color: palette.muted, fontSize: 11 }, doneButton: { backgroundColor: palette.ink, paddingHorizontal: 24, paddingVertical: 14, borderRadius: 14, marginTop: 22 }, doneButtonText: { color: palette.selectedText, fontWeight: '700' }
 });

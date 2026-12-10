@@ -20,8 +20,21 @@ export function keyboardOverlap(frame: SheetFrame, keyboard: KeyboardFrame | nul
 }
 
 /** Sheet height: comfortable when the keyboard is closed, and all space above the keyboard when it is open. */
-export function sheetHeight(containerHeight: number, overlap: number, topInset: number): number {
+export function sheetHeight(containerHeight: number, overlap: number, topInset: number, preferredRatio = 0.72): number {
   const available = Math.max(0, containerHeight - overlap - topInset - 12);
   if (overlap > 0) return available;
-  return Math.min(available, Math.max(Math.round(containerHeight * 0.72), 460));
+  return Math.min(available, Math.max(Math.round(containerHeight * preferredRatio), 460));
+}
+
+/**
+ * Scroll offset that brings a focused field fully into a scroll viewport, or null when it is
+ * already visible. A field taller than the viewport is aligned to its top so the caret area shows.
+ */
+export function revealOffset(target: { y: number; height: number }, viewport: { offset: number; height: number }, margin = 16): number | null {
+  if (viewport.height <= 0) return null;
+  const top = target.y - margin;
+  const bottom = target.y + target.height + margin;
+  if (top < viewport.offset) return Math.max(0, top);
+  if (bottom > viewport.offset + viewport.height) return Math.max(0, target.height + margin * 2 > viewport.height ? top : bottom - viewport.height);
+  return null;
 }
