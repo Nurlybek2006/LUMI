@@ -3,13 +3,21 @@
   "version": "2.2.2",
   "private": true,
   "main": "expo-router/entry",
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": ["expo-speech"]
+      }
+    }
+  },
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
     "prebuild": "expo prebuild",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --experimental-default-type=module -e \"await Promise.all([import('./tests/core.test.ts'), import('./tests/database.test.ts'), import('./tests/autosave.test.ts'), import('./tests/backup.test.ts'), import('./tests/refactor.test.ts'), import('./tests/hotfix.test.ts'), import('./tests/notebookJson.test.ts'), import('./tests/features.test.ts'), import('./tests/vocabulary.test.ts')])\"",
-    "lint": "eslint app src tests app.config.js eslint.config.js --max-warnings 0"
+    "test": "node --experimental-strip-types --experimental-default-type=module -e \"await Promise.all([import('./tests/core.test.ts'), import('./tests/database.test.ts'), import('./tests/autosave.test.ts'), import('./tests/backup.test.ts'), import('./tests/refactor.test.ts'), import('./tests/hotfix.test.ts'), import('./tests/notebookJson.test.ts'), import('./tests/features.test.ts'), import('./tests/vocabulary.test.ts'), import('./tests/speech.test.ts')])\"",
+    "lint": "eslint app src tests app.config.js eslint.config.js --max-warnings 0",
+    "postinstall": "patch-package --error-on-fail"
   },
   "dependencies": {
     "@shopify/react-native-skia": "2.14.0",
@@ -28,11 +36,13 @@
     "expo-screen-capture": "~58.0.0",
     "expo-secure-store": "~58.0.3",
     "expo-sharing": "~58.0.0",
+    "expo-speech": "58.0.4",
     "expo-splash-screen": "~58.0.14",
     "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.5",
     "fflate": "^0.8.2",
     "lucide-react-native": "^1.76.0",
+    "patch-package": "8.0.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",

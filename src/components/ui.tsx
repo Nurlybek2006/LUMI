@@ -57,7 +57,7 @@ export const ThemedView = forwardRef<ComponentRef<typeof View>, ViewProps>(funct
   return <View ref={ref} {...props} style={[style, bg ? { backgroundColor: palette[bg] } : null, border ? { borderColor: palette.line } : null]} />;
 });
 
-export function AppScreen({ children, title, subtitle, themeId, scroll = true, right, contentStyle }: PropsWithChildren<{ title?: string; subtitle?: string; themeId?: ThemeId; scroll?: boolean; right?: ReactNode; contentStyle?: ViewStyle }>) {
+export function AppScreen({ children, title, titleLines, subtitle, themeId, scroll = true, right, contentStyle }: PropsWithChildren<{ title?: string; titleLines?: number; subtitle?: string; themeId?: ThemeId; scroll?: boolean; right?: ReactNode; contentStyle?: ViewStyle }>) {
   const t = useTranslation();
   const router = useRouter(); const segments = useSegments() as string[]; const theme = useNotebookTheme(themeId ?? 'warm'); const isTopTab = segments[0] === '(tabs)' && ['', 'index', 'editor', 'planner', 'vocabulary', 'more'].includes(segments[1] ?? ''); const canShowBack = useCanGoBack() && !isTopTab;
   const body = <View style={[styles.content, contentStyle]}>{children}</View>;
@@ -66,7 +66,7 @@ export function AppScreen({ children, title, subtitle, themeId, scroll = true, r
     <View style={[styles.safe, { backgroundColor: pageColor }]}>
     {(title || right) && <View style={[styles.header, { backgroundColor: pageColor }]}>
       {canShowBack ? <TouchableOpacity onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel={t('back')} hitSlop={8}><ArrowLeft size={21} color={inkColor} /></TouchableOpacity> : <View style={styles.back}><Text style={[styles.brandSmall, { color: appearance.palette.accent }]}>L</Text></View>}
-      <View style={styles.headerText}><Text style={[styles.headerTitle, { color: inkColor }]}>{title ?? 'LUMI'}</Text>{subtitle ? <Text style={[styles.headerSubtitle, { color: mutedColor }]}>{subtitle}</Text> : null}</View>
+      <View style={styles.headerText}><Text numberOfLines={titleLines} style={[styles.headerTitle, { color: inkColor }]}>{title ?? 'LUMI'}</Text>{subtitle ? <Text style={[styles.headerSubtitle, { color: mutedColor }]}>{subtitle}</Text> : null}</View>
       {right ?? <View style={{ width: 34 }} />}
     </View>}
     {scroll ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll}>{body}</ScrollView> : body}

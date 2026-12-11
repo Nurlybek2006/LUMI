@@ -1,0 +1,106 @@
+diff --git a/node_modules/expo-speech/android/src/main/java/expo/modules/speech/SpeechModule.kt b/node_modules/expo-speech/android/src/main/java/expo/modules/speech/SpeechModule.kt
+index af958a5..fa57f1c 100644
+--- a/node_modules/expo-speech/android/src/main/java/expo/modules/speech/SpeechModule.kt
++++ b/node_modules/expo-speech/android/src/main/java/expo/modules/speech/SpeechModule.kt
+@@ -85,5 +85,5 @@ class SpeechModule : Module() {
+   private fun getVoices(): List<VoiceRecord> {
+     val nativeVoices = try {
+-      textToSpeech.voices.toList()
++      installedVoices()
+     } catch (err: Exception) {
+       throw SpeechUnableToGetVoicesException(err)
+@@ -106,30 +106,38 @@ class SpeechModule : Module() {
+   }
+ 
++  private fun installedVoices(): List<Voice> = textToSpeech.voices.orEmpty().filter { voice ->
++    !voice.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in voice.features.orEmpty()
++  }
++
+   private fun speakOut(id: String, text: String, options: SpeechOptions) {
+     options.pitch?.let(textToSpeech::setPitch)
+     options.rate?.let(textToSpeech::setSpeechRate)
+ 
+-    textToSpeech.language = options.language?.let {
+-      try {
+-        val locale = Locale.Builder().setLanguage(it).build()
+-        val languageAvailable = textToSpeech.isLanguageAvailable(locale)
+-
+-        return@let if (
+-          languageAvailable != TextToSpeech.LANG_MISSING_DATA &&
+-          languageAvailable != TextToSpeech.LANG_NOT_SUPPORTED
+-        ) {
+-          locale
+-        } else {
++    val voiceName = options.voice
++    if (voiceName != null) {
++      // An unavailable voice must never fall through to the system language or an online voice.
++      val selected = runCatching {
++        val voice = installedVoices().firstOrNull { it.name == voiceName }
++        voice != null && textToSpeech.setVoice(voice) == TextToSpeech.SUCCESS
++      }.getOrDefault(false)
++      if (!selected) {
++        sendEvent(speakingErrorEvent, idToMap(id))
++        return
++      }
++    } else {
++      textToSpeech.language = options.language?.let {
++        try {
++          val locale = Locale.Builder().setLanguage(it).build()
++          val languageAvailable = textToSpeech.isLanguageAvailable(locale)
++
++          if (languageAvailable != TextToSpeech.LANG_MISSING_DATA && languageAvailable != TextToSpeech.LANG_NOT_SUPPORTED) {
++            locale
++          } else {
++            Locale.getDefault()
++          }
++        } catch (_: IllformedLocaleException) {
+           Locale.getDefault()
+         }
+-      } catch (_: IllformedLocaleException) {
+-        Locale.getDefault()
+-      }
+-    } ?: Locale.getDefault()
+-
+-    options.voice?.let { voiceName ->
+-      textToSpeech.voices
+-        .firstOrNull { it.name == voiceName }
+-        ?.let(textToSpeech::setVoice)
++      } ?: Locale.getDefault()
+     }
+ 
+@@ -141,5 +149,5 @@ class SpeechModule : Module() {
+     }
+ 
+-    textToSpeech.speak(
++    val result = textToSpeech.speak(
+       text,
+       TextToSpeech.QUEUE_ADD,
+@@ -147,4 +155,5 @@ class SpeechModule : Module() {
+       id
+     )
++    if (result != TextToSpeech.SUCCESS) sendEvent(speakingErrorEvent, idToMap(id))
+   }
+ 
+@@ -187,6 +196,13 @@ class SpeechModule : Module() {
+             speakOut(id, text, options)
+           }
+-          for (promise in delayedGetVoices) {
+-            promise.resolve(getVoices())
++          delayedUtterances.clear()
++          if (delayedGetVoices.isNotEmpty()) {
++            try {
++              val voices = getVoices()
++              delayedGetVoices.forEach { it.resolve(voices) }
++            } catch (error: SpeechUnableToGetVoicesException) {
++              delayedGetVoices.forEach { it.reject(error) }
++            }
++            delayedGetVoices.clear()
+           }
+         }
+@@ -196,4 +212,6 @@ class SpeechModule : Module() {
+           delayedGetVoices.forEach { it.resolve(emptyList<VoiceRecord>()) }
+           delayedUtterances.forEach { sendEvent(speakingErrorEvent, idToMap(it.id)) }
++          delayedGetVoices.clear()
++          delayedUtterances.clear()
+         }
+       }

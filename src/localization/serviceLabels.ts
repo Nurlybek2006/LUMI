@@ -1,4 +1,13 @@
 export const serviceLabels = {
+  speechPronounce: ['Дыбыстау', 'Произнести', 'Pronounce'],
+  speechReadPage: ['Бетті дауыстап оқу', 'Прочитать страницу вслух', 'Read page aloud'],
+  speechStop: ['Дауыстап оқуды тоқтату', 'Остановить озвучивание', 'Stop speaking'],
+  speechLanguage: ['Дауыстап оқу тілі', 'Язык чтения вслух', 'Reading language'],
+  speechReadingHint: ['Бет бір дауыспен оқылады. Қазақ тіліне тән әріптері бар сөйлемдер және басқа тіл деп белгіленген блоктар өткізіледі. Өзге тілдегі мәтін қате дыбысталуы мүмкін.', 'Страница читается одним голосом. Предложения с буквами, характерными для казахского языка, и блоки с пометкой другого языка пропускаются. Текст на других языках может звучать неверно.', 'The page is read in one voice. Sentences with Kazakh-specific letters and blocks tagged with a different language are skipped. Other-language text may be pronounced incorrectly.'],
+  speechVoiceUnavailable: ['Дауыс қолжетімсіз', 'Голос недоступен', 'Voice unavailable'],
+  speechPlaybackFailed: ['Дыбыстау іске қосылмады', 'Не удалось озвучить текст', 'Could not speak the text'],
+  speechInstallVoice: ['Құрылғының мәтінді дауыстап оқу баптауларынан осы тілдің офлайн дауысын орнатып, қайта көріңіз.', 'Установите офлайн-голос для этого языка в настройках синтеза речи устройства и повторите попытку.', 'Install an offline voice for this language in your device’s text-to-speech settings and try again.'],
+  speechEmpty: ['Оқылатын мәтін жоқ.', 'Нет текста для чтения.', 'There is no text to read.'],
   notebookCreateChoice: ['Жаңа дәптер жасау', 'Создать новую тетрадь', 'Create a new notebook'],
   notebookImportChoice: ['Кітапты импорттау (JSON)', 'Импортировать книгу (JSON)', 'Import a notebook (JSON)'],
   notebookExportChoice: ['Экспорттау', 'Экспортировать', 'Export'],

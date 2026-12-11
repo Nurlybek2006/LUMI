@@ -19,6 +19,10 @@ import { clampPageIndex, effectivePageAnimation, resolveNotebookPageIndex, resol
 import { PageSurface } from '@/components/book/PageSurface';
 import { BookPager } from '@/components/book/BookPager';
 import { FormattedText } from '@/components/RichText';
+import { NotebookSpeechControls } from '@/components/NotebookSpeechControls';
+import { PronounceButton } from '@/components/SpeechButton';
+import { speech, useSpeechScope } from '@/services/speech';
+import { vocabularyLines } from '@/utils/vocabulary';
 
 export default function NotebookReaderScreen() {
   const t = useTranslation();
@@ -39,6 +43,13 @@ export default function NotebookReaderScreen() {
   const refreshSession = useRef(0);
   const safePageIndex = clampPageIndex(pageIndex, pages.length);
   const activePage = pages[safePageIndex]; const theme = useNotebookTheme(book?.themeId ?? 'warm');
+  const journalPageKey = activePage ? JSON.stringify([activePage.entry.id, activePage.segment]) : undefined;
+  const showGeneralReader = book?.type === 'general' || Boolean(requestedPageId && generalPages.some((page) => page.id === requestedPageId));
+  const speechOwner = useSpeechScope(journalPageKey, book?.type === 'journal' && Boolean(journalPageKey) && !showGeneralReader);
+  const selectJournalPage = useCallback((target: number) => {
+    speech.stop(speechOwner);
+    setPageIndex(target);
+  }, [speechOwner]);
 
   const refresh = useCallback(async () => {
     const session = ++refreshSession.current;
@@ -84,14 +95,17 @@ export default function NotebookReaderScreen() {
 
   if (!bookLoaded) return <AppScreen title={t('notebook')} subtitle={msg('uiOpeningNotebook')} />;
   if (!book) return <AppScreen title={msg('uiNotebookNotFound')} subtitle={msg('uiThisNotebookWasDeletedOrTheLink')} right={<TouchableOpacity style={styles.tool} onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')}><Text style={{ color: palette.accent }}>{t('back')}</Text></TouchableOpacity>} />;
-  if (book.type === 'general' || (requestedPageId && generalPages.some((page) => page.id === requestedPageId))) return <GeneralNotebookReader key={JSON.stringify([book.id, requestedPageId])} mode={effectivePageAnimation(pageAnimation, reducedMotion)} book={book} pages={generalPages} {...(requestedPageId ? { requestedPageId } : {})} onAdd={createPage} onRefresh={refresh} />;
+  if (showGeneralReader) return <GeneralNotebookReader key={JSON.stringify([book.id, requestedPageId])} mode={effectivePageAnimation(pageAnimation, reducedMotion)} book={book} pages={generalPages} {...(requestedPageId ? { requestedPageId } : {})} onAdd={createPage} onRefresh={refresh} />;
   if (book.type === 'vocabulary') return <VocabularyNotebookReader book={book} />;
   if (book.type === 'planner') return <PlannerNotebookReader book={book} />;
-  return <AppScreen title={book.title} subtitle={format('pageWords', entries.length, totalWords)} themeId={book.themeId} scroll={false} contentStyle={styles.content} right={<TouchableOpacity style={styles.tool} onPress={() => setThemePicker(true)} accessibilityLabel={msg('uiChangeNotebookTheme')}><Palette size={18} color={palette.ink} /></TouchableOpacity>}>
+  return <AppScreen title={book.title} titleLines={2} subtitle={format('pageWords', entries.length, totalWords)} themeId={book.themeId} scroll={false} contentStyle={styles.content} right={<View style={styles.readerTools}>
+    {activePage && journalPageKey ? <NotebookSpeechControls owner={speechOwner} pageKey={journalPageKey} page={{ title: activePage.segment === 0 ? activePage.entry.title : '', blocks: activePage.blocks, ...(!activePage.entry.blocks.length ? { content: activePage.entry.content } : {}) }} /> : null}
+    <TouchableOpacity style={styles.tool} onPress={() => setThemePicker(true)} accessibilityLabel={msg('uiChangeNotebookTheme')}><Palette size={18} color={palette.ink} /></TouchableOpacity>
+  </View>}>
     <View style={[styles.bookHeader, { backgroundColor: theme.cover }]}><View style={styles.headerSpine} /><Text style={styles.headerOrnament}>{theme.ornament}</Text><View style={{ flex: 1 }}><Text style={[styles.bookTitle, { color: coverTextColor(theme.cover) }]}>{book.title}</Text><Text style={[styles.bookSub, { color: coverTextColor(theme.cover) }]}>{theme.name} {" " + msg('uiPersonalNotebook')}</Text></View>{activePage ? <TouchableOpacity style={styles.newPage} onPress={() => router.push({ pathname: '/(tabs)/journal', params: { notebookId: id, date: activePage.entry.date } })} accessibilityRole="button" accessibilityLabel={msg('uiEditEntry')}><Edit3 size={16} color={palette.icon} /></TouchableOpacity> : null}<TouchableOpacity style={styles.newPage} onPress={createPage} accessibilityRole="button" accessibilityLabel={t('addPage')}><Plus size={18} color={palette.icon} /></TouchableOpacity></View>
     <View style={styles.readerMeta}><Text style={styles.metaText}>{activePage ? new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${activePage.entry.date}T12:00:00`)) : msg('uiOpenYourFirstPage')}</Text><TouchableOpacity style={styles.toc} onPress={() => router.push('/search')}><Search size={15} color={palette.muted} /><Text style={styles.tocText}>{t('search')}</Text></TouchableOpacity></View>
     {activePage ? <>
-      <BookPager index={safePageIndex} pageIds={pages.map((page) => `${page.entry.id}:${page.segment}`)} mode={effectivePageAnimation(pageAnimation, reducedMotion)} paper={theme.page} onSelect={setPageIndex} renderPage={(index) => <PageSurface page={pages[index]!} pageNumber={index + 1} themeId={book.themeId} />} />
+      <BookPager index={safePageIndex} pageIds={pages.map((page) => `${page.entry.id}:${page.segment}`)} mode={effectivePageAnimation(pageAnimation, reducedMotion)} paper={theme.page} onSelect={selectJournalPage} renderPage={(index) => <PageSurface page={pages[index]!} pageNumber={index + 1} themeId={book.themeId} />} />
     </> : <View style={styles.empty}><BookOpen size={37} color={theme.accent} /><Text style={[styles.emptyTitle, { color: theme.ink }]}>{msg('uiThisNotebookIsEmpty')}</Text><Text style={[styles.emptyText, { color: theme.muted }]}>{msg('uiStartYourFirstPageWithAThought')}</Text><TouchableOpacity onPress={createPage} style={[styles.startButton, { backgroundColor: theme.cover }]}><Plus size={17} color={coverTextColor(theme.cover)} /><Text style={[styles.startText, { color: coverTextColor(theme.cover) }]}>{msg('uiFirstPage')}</Text></TouchableOpacity></View>}
     <Text style={styles.gestureHint}>{msg('uiSwipeToTurnThePage')}</Text>
     <LumiBottomSheet visible={themePicker} title={msg('uiBookTheme')} onClose={() => setThemePicker(false)}>{themeIds.map((themeId) => { const value = themes[themeId]; return <TouchableOpacity key={themeId} onPress={() => void chooseTheme(themeId)} style={[styles.themeRow, book.themeId === themeId ? { backgroundColor: palette.accentSoft } : null]}><View style={[styles.themeDot, { backgroundColor: value.cover }]} /><View style={{ flex: 1 }}><Text style={styles.themeRowTitle}>{value.name}</Text><Text style={styles.themeRowSub}>{value.subtitle}</Text></View>{book.themeId === themeId ? <Text style={{ color: palette.accent }}>✓</Text> : null}</TouchableOpacity>; })}</LumiBottomSheet>
@@ -122,20 +136,25 @@ function GeneralNotebookReader({ book, pages, requestedPageId, onAdd, onRefresh,
   }, [book.id, db, requestedPageId]);
   const index = resolveNotebookPageIndex(bookmark, pages, useRequestedPage ? requestedPageId : undefined);
   const active = pages[index];
+  const speechOwner = useSpeechScope(active?.id, restored && Boolean(active));
   const setIndex = useCallback((target: number) => {
     const page = pages[target];
     if (!page) return;
+    speech.stop(speechOwner);
     const location = JSON.stringify({ pageId: page.id, index: target });
     setUseRequestedPage(false);
     setBookmark(location);
     void writeSetting(db, `reading:${book.id}`, location).catch(error => { if (__DEV__) console.warn('[LUMI reader]', error); });
-  }, [book.id, db, pages]);
+  }, [book.id, db, pages, speechOwner]);
   if (!restored) return <AppScreen title={book.title} subtitle={msg('uiOpeningPage')} />;
   const manage = async () => {
     if (!active) return;
     setActionsOpen(true);
   };
-  return <AppScreen title={book.title} subtitle={format('pageCount', pages.length)} themeId={book.themeId} scroll={false} contentStyle={readerStyles.generalReader} right={<TouchableOpacity style={styles.tool} onPress={onAdd} accessibilityLabel={t('addPage')}><Plus size={19} color={palette.ink} /></TouchableOpacity>}>
+  return <AppScreen title={book.title} titleLines={2} subtitle={format('pageCount', pages.length)} themeId={book.themeId} scroll={false} contentStyle={readerStyles.generalReader} right={<View style={styles.readerTools}>
+    {active ? <NotebookSpeechControls owner={speechOwner} pageKey={active.id} page={active} /> : null}
+    <TouchableOpacity style={styles.tool} onPress={onAdd} accessibilityLabel={t('addPage')}><Plus size={19} color={palette.ink} /></TouchableOpacity>
+  </View>}>
     <View style={[styles.bookHeader, { backgroundColor: theme.cover }]}><View style={styles.headerSpine} /><Text style={styles.headerOrnament}>{theme.ornament}</Text><View style={{ flex: 1 }}><Text style={[styles.bookTitle, { color: coverTextColor(theme.cover) }]}>{book.title}</Text><Text style={[styles.bookSub, { color: coverTextColor(theme.cover) }]}>{book.type === 'vocabulary' ? msg('uiLanguageLearningReading') : msg('uiGeneralNotebookReadOnly')}</Text></View><TouchableOpacity style={styles.newPage} onPress={onAdd} accessibilityRole="button"><Plus size={17} color={palette.icon} /></TouchableOpacity></View>
     {active ? <>
       <View style={styles.readerMeta}><Text style={styles.metaText}>{active.title || format('pageNumber', index + 1)}</Text><TouchableOpacity onPress={manage} style={styles.toc}><Text style={styles.tocText}>{msg('uiPageActions')}</Text></TouchableOpacity></View>
@@ -164,13 +183,21 @@ function VocabularyNotebookReader({ book }: { book: Notebook }) {
   const styles = usePaletteStyles(createStyles);
   const readerStyles = usePaletteStyles(createReaderStyles);
   const db = useSQLiteContext(); const [words, setWords] = useState<VocabularyWord[]>([]); const [pages, setPages] = useState<NotebookPage[]>([]);
+  const speechOwner = useSpeechScope(book.id);
   const refresh = useCallback(async () => { const [items, storedPages] = await Promise.all([listWords(db, '', 'due', book.id), listNotebookPages(db, book.id)]); setWords(items); setPages(storedPages); }, [book.id, db]);
   useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
   const openVocabulary = () => router.push({ pathname: '/(tabs)/vocabulary', params: { notebookId: book.id } });
   const addPage = () => router.push({ pathname: '/notebook/[id]/edit', params: { id: book.id } });
   return <AppScreen title={book.title} subtitle={format('dictionaryPages', words.length, pages.length)} themeId={book.themeId} right={<TouchableOpacity style={styles.tool} onPress={openVocabulary} accessibilityLabel={msg('uiOpenWordCollection')}><Languages size={17} color={palette.ink} /></TouchableOpacity>}>
     <View style={readerStyles.vocabularySectionHeader}><Text style={readerStyles.archiveTitle}>{msg('uiWordCollection') + " "}{words.length}</Text><TouchableOpacity onPress={openVocabulary}><Text style={readerStyles.readAddText}>{msg('uiOpenWords')}</Text></TouchableOpacity></View>
-    <View style={{ gap: 9 }}>{words.map((word) => <View key={word.id} style={[readerStyles.notebookCard, { backgroundColor: palette.paper, borderColor: palette.line }]}><View style={readerStyles.translationList}>{(word.translations ?? []).map((item) => <View key={item.id} style={readerStyles.translationRow}><Text style={readerStyles.languageTag}>{item.languageCode.toUpperCase()}</Text><Text style={readerStyles.translationValue}>{item.value}</Text></View>)}</View>{word.example ? <Text style={readerStyles.wordExample}>{word.example}</Text> : null}<Text style={readerStyles.wordStatus}>{word.favorite ? msg('uiFavoritesLabel') + " " : ''}{word.learned ? t('learned') : format('reviewDate', word.nextReview)}</Text><TouchableOpacity onPress={() => router.push({ pathname: '/(tabs)/vocabulary', params: { notebookId: book.id, wordId: word.id } })} style={readerStyles.wordEdit}><Text style={readerStyles.readAddText}>{t('readEdit')}</Text></TouchableOpacity></View>)}</View>
+    <View style={{ gap: 9 }}>{words.map((word) => <View key={word.id} style={[readerStyles.notebookCard, { backgroundColor: palette.paper, borderColor: palette.line }]}>
+      <View style={readerStyles.translationList}>{vocabularyLines(word).map((item) => <View key={item.key} style={readerStyles.translationRow}>
+        <Text style={readerStyles.languageTag}>{item.languageCode.toUpperCase()}</Text>
+        <Text style={readerStyles.translationValue}>{item.value}</Text>
+        <PronounceButton owner={speechOwner} wordId={word.id} line={item} />
+      </View>)}</View>
+      {word.example ? <Text style={readerStyles.wordExample}>{word.example}</Text> : null}<Text style={readerStyles.wordStatus}>{word.favorite ? msg('uiFavoritesLabel') + " " : ''}{word.learned ? t('learned') : format('reviewDate', word.nextReview)}</Text><TouchableOpacity onPress={() => router.push({ pathname: '/(tabs)/vocabulary', params: { notebookId: book.id, wordId: word.id } })} style={readerStyles.wordEdit}><Text style={readerStyles.readAddText}>{t('readEdit')}</Text></TouchableOpacity>
+    </View>)}</View>
     {!words.length ? <Text style={styles.emptyText}>{msg('uiNoDictionaryEntriesYet')}</Text> : null}
     <View style={readerStyles.vocabularySectionHeader}><Text style={readerStyles.archiveTitle}>{msg('uiNotebookPages') + " "}{pages.length}</Text><TouchableOpacity onPress={addPage} style={readerStyles.pageAdd}><Plus size={15} color={palette.accent} /><Text style={readerStyles.readAddText}>{t('newPage')}</Text></TouchableOpacity></View>
     {pages.map((page, index) => <View key={page.id} style={[readerStyles.notebookCard, { backgroundColor: palette.paper, borderColor: palette.line }]}>
@@ -243,6 +270,7 @@ const createReaderStyles = (palette: AppPalette) => StyleSheet.create({
 const createStyles = (palette: AppPalette) => StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 8 },
   tool: { width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.iconContainer },
+  readerTools: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   bookHeader: { height: 80, borderRadius: 16, paddingHorizontal: 17, flexDirection: 'row', alignItems: 'center', gap: 12, overflow: 'hidden' },
   headerSpine: { position: 'absolute', left: 12, top: 0, bottom: 0, width: 1, backgroundColor: '#FFFFFF44' },
   headerOrnament: { color: '#EED7A5', fontSize: 25 },
