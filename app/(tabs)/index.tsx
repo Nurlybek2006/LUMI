@@ -1,12 +1,13 @@
 import { syncTaskReminders } from '@/services/notifications';
 import { noun, format, currentMessage as msg, useTranslation, useLanguage } from '@/localization/useLanguage';
 import { useCallback, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
+import { FlatList, StyleSheet, TouchableOpacity } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { BookHeart, BookOpen, BookOpenCheck, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Code2, Flame, Languages, Lightbulb, Plus, Search, Sunrise } from 'lucide-react-native';
 import { AppScreen, Card, PrimaryButton, SectionTitle, TextField, usePaletteStyles, useAppAppearance, ThemedText as Text, ThemedView as View } from '@/components/ui';
-import { getStats, listEntries, listNotebookPages, listNotebooks, listTasks, listWords, createNotebook, deleteNotebook, reorderNotebook, updateNotebook } from '@/database/repository';
+import { getNotebookItemCounts, getStats, listNotebooks, listTaskPreview, createNotebook, deleteNotebook, reorderNotebook, updateNotebook } from '@/database/repository';
+import { countVocabularyMatches } from '@/database/vocabularyQueries';
 import { getTheme, themeIds, themes } from '@/themes/registry';
 import { localDate, addLocalDays } from '@/utils/core';
 import { readSetting } from '@/database/settings';
@@ -53,19 +54,13 @@ export default function LibraryScreen() {
   const [deleteConfirm, setDeleteConfirm] = useState(false);
 
   const refresh = useCallback(async () => {
-    const [books, counts, tasks, entries, words] = await Promise.all([listNotebooks(db), getStats(db), listTasks(db, addLocalDays(localDate(), 1)), listEntries(db), listWords(db)]);
-    const progress: Record<string, number> = {};
-    for (const entry of entries) progress[entry.notebookId] = (progress[entry.notebookId] ?? 0) + 1;
-    const countsByBook = await Promise.all(books.map(async (book) => ({
-      id: book.id,
-      count: book.type === 'general' ? (await listNotebookPages(db, book.id)).length
-        : book.type === 'vocabulary' ? (await listWords(db, '', 'due', book.id)).length
-          : book.type === 'planner' ? (await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM tasks WHERE notebook_id=?', book.id))?.count ?? 0
-            : progress[book.id] ?? 0
-    })));
-    for (const item of countsByBook) progress[item.id] = item.count;
-    setNotebooks(books); setStats(counts); setTomorrowTasks(tasks.slice(0, 3));
-    setPagesByNotebook(progress); setDueWords(words.filter((word) => !word.learned && word.nextReview <= localDate()).length);
+    const today = localDate();
+    const [books, counts, tasks, progress, dueCount] = await Promise.all([
+      listNotebooks(db), getStats(db, 'none'), listTaskPreview(db, addLocalDays(today, 1)),
+      getNotebookItemCounts(db), countVocabularyMatches(db, { today, filter: 'due' }),
+    ]);
+    setNotebooks(books); setStats(counts); setTomorrowTasks(tasks);
+    setPagesByNotebook(progress); setDueWords(dueCount);
   }, [db]);
   useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
 
@@ -116,23 +111,23 @@ export default function LibraryScreen() {
       <TouchableOpacity style={[styles.quickCard, { backgroundColor: appearance.palette.accentSurface }]} onPress={() => router.push({ pathname: '/(tabs)/journal', params: { date: localDate() } })} accessibilityRole="button" accessibilityLabel={msg('uiOpenTodaySJournalEntry')}>
         <BookHeart size={19} color={appearance.palette.accent} /><Text style={styles.quickTitle}>{msg('uiTodaySEntry')}</Text><Text style={styles.quickSubtitle}>{msg('uiGoToJournal')}</Text>
       </TouchableOpacity>
-      <TouchableOpacity style={[styles.quickCard, { backgroundColor: appearance.palette.accentSurface }]} onPress={() => router.push(dueWords ? '/review' : '/(tabs)/vocabulary')} accessibilityRole="button" accessibilityLabel={dueWords ? format('reviewWords', dueWords) : msg('uiGoToDictionary')}>
+      <TouchableOpacity style={[styles.quickCard, { backgroundColor: appearance.palette.accentSurface }]} onPress={() => router.push(dueWords ? '/(tabs)/games/flashcards' : '/(tabs)/vocabulary')} accessibilityRole="button" accessibilityLabel={dueWords ? format('reviewWords', dueWords) : msg('uiGoToDictionary')}>
         <BookOpenCheck size={19} color={appearance.palette.green} /><Text style={styles.quickTitle}>{dueWords ? format('readyWords', dueWords) : translate('vocabulary')}</Text><Text style={styles.quickSubtitle}>{dueWords ? msg('uiStartReview') : msg('uiAddAWord')}</Text>
       </TouchableOpacity>
     </View>
 
     <SectionTitle title={translate('notebooks')} action={translate('search')} onAction={() => router.push('/search')} />
     {transferring || transferMessage ? <Text accessibilityLiveRegion="polite" style={{ color: palette.ink }}>{transferring ? translate('notebookTransferBusy') : transferMessage}</Text> : null}
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf}>
-      {!notebooks.length ? <TouchableOpacity onPress={() => setCreateOptions(true)} disabled={transferring} style={styles.emptyShelf}><BookOpen size={25} color={palette.accent} /><Text style={styles.emptyShelfTitle}>{msg('uiYourShelfIsEmpty')}</Text><Text style={styles.emptyShelfText}>{msg('uiCreateYourFirstNotebook')}</Text></TouchableOpacity> : null}
-      {notebooks.map((book, index) => { const t = getTheme(book.themeId); const Icon = bookIcons[book.icon] ?? BookOpen; return <View key={book.id} style={styles.bookWrap}>
+    <FlatList horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelf} data={notebooks} keyExtractor={(book) => book.id}
+      ListEmptyComponent={<TouchableOpacity onPress={() => setCreateOptions(true)} disabled={transferring} style={styles.emptyShelf}><BookOpen size={25} color={palette.accent} /><Text style={styles.emptyShelfTitle}>{msg('uiYourShelfIsEmpty')}</Text><Text style={styles.emptyShelfText}>{msg('uiCreateYourFirstNotebook')}</Text></TouchableOpacity>}
+      renderItem={({ item: book, index }) => { const t = getTheme(book.themeId); const Icon = bookIcons[book.icon] ?? BookOpen; return <View key={book.id} style={styles.bookWrap}>
         <TouchableOpacity onPress={() => router.push({ pathname: '/notebook/[id]', params: { id: book.id } })} onLongPress={() => openManage(book)} accessibilityRole="button" accessibilityLabel={`${book.title}, ${t.name}`}>
           <View style={[styles.book, { backgroundColor: t.cover }]}><View style={styles.bookSpine} /><Text style={styles.bookOrnament}>{t.ornament}</Text><Icon size={23} color="#F3DEB5" strokeWidth={1.4} /><Text style={[styles.bookTitle, { color: coverTextColor(t.cover) }]}>{book.title}</Text><Text style={[styles.bookSubtitle, { color: coverTextColor(t.cover) }]}>{book.type === 'general' ? msg('uiGeneralNotebook') : book.type === 'journal' ? translate('journal') : book.type === 'vocabulary' ? translate('vocabulary') : translate('planner')} · {pagesByNotebook[book.id] ?? 0} {noun('pages',pagesByNotebook[book.id] ?? 0)}</Text><View style={[styles.bookBottom, { backgroundColor: t.accent }]} /></View>
         </TouchableOpacity>
         <View style={styles.bookActions}><TouchableOpacity style={styles.bookAction} onPress={() => void reorderNotebook(db, book.id, -1).then(refresh)} disabled={index === 0} accessibilityLabel={msg('uiMoveNotebookLeft')}><ChevronLeft size={16} color={index === 0 ? palette.disabledText : palette.muted} /></TouchableOpacity><TouchableOpacity style={styles.bookAction} onPress={() => openManage(book)} accessibilityLabel={msg('uiNotebookSettings')}><ChevronDown size={16} color={palette.muted} /></TouchableOpacity><TouchableOpacity style={styles.bookAction} onPress={() => void reorderNotebook(db, book.id, 1).then(refresh)} disabled={index === notebooks.length - 1} accessibilityLabel={msg('uiMoveNotebookRight')}><ChevronRight size={16} color={index === notebooks.length - 1 ? palette.disabledText : palette.muted} /></TouchableOpacity></View>
-      </View>; })}
-      <View style={styles.bookWrap}><TouchableOpacity onPress={() => setCreateOptions(true)} disabled={transferring} accessibilityRole="button" style={styles.addBook}><View style={styles.addBookIcon}><Plus size={25} color={palette.accent} /></View><Text style={styles.addBookText}>{translate('newNotebook')}</Text></TouchableOpacity></View>
-    </ScrollView>
+      </View>; }}
+      ListFooterComponent={<View style={styles.bookWrap}><TouchableOpacity onPress={() => setCreateOptions(true)} disabled={transferring} accessibilityRole="button" style={styles.addBook}><View style={styles.addBookIcon}><Plus size={25} color={palette.accent} /></View><Text style={styles.addBookText}>{translate('newNotebook')}</Text></TouchableOpacity></View>}
+    />
     <View style={styles.shelfLine} />
 
     <SectionTitle title={msg('uiTomorrowSPlan')} action={msg('uiSeeAll')} onAction={openTomorrow} />

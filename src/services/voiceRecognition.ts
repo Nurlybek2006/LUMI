@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
 import { PermissionsAndroid, Platform } from 'react-native';
 import type { VoiceRecognitionEvent } from '@/utils/voiceRecognition';
+import { withExternalActivity } from '@/services/externalActivity';
 
 type NativeRecognition = {
   isAvailable(): Promise<boolean>;
@@ -9,14 +10,20 @@ type NativeRecognition = {
   addListener(event: 'onRecognition', listener: (value: VoiceRecognitionEvent) => void): { remove(): void };
 };
 
-const native = Platform.OS === 'android' ? requireOptionalNativeModule<NativeRecognition>('LumiVoiceRecognition') : null;
+let native: NativeRecognition | null | undefined;
+function getNativeRecognition() {
+  if (native === undefined) {
+    native = Platform.OS === 'android' ? requireOptionalNativeModule<NativeRecognition>('LumiVoiceRecognition') : null;
+  }
+  return native;
+}
 
 export const voiceRecognition = {
-  isAvailable: () => native?.isAvailable() ?? Promise.resolve(false),
+  isAvailable: () => getNativeRecognition()?.isAvailable() ?? Promise.resolve(false),
   requestPermission: async () => {
     const permission = PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
     return await PermissionsAndroid.check(permission) ||
-      await PermissionsAndroid.request(permission) === PermissionsAndroid.RESULTS.GRANTED;
+      await withExternalActivity(() => PermissionsAndroid.request(permission)) === PermissionsAndroid.RESULTS.GRANTED;
   },
   start: async (token: string, locale: string) => { await native?.start(token, locale); },
   cancel: (token: string) => { void native?.cancel(token).catch(() => {}); },

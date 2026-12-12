@@ -69,7 +69,7 @@ test('vocabulary and review keep every row in order and each supported row sends
 });
 
 test('review speakers live outside the flip press target and within the existing swipe surface', () => {
-  const review = ts.createSourceFile('review.tsx', file('app/review.tsx'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const review = ts.createSourceFile('VocabularyReview.tsx', file('src/components/VocabularyReview.tsx'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const speakers: ts.JsxSelfClosingElement[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(review) === 'PronounceButton') speakers.push(node);

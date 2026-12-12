@@ -225,7 +225,8 @@ test('Android startup uses the branded native splash until the app or lock scree
   assert.equal(splash.backgroundColor, expo.android.adaptiveIcon.backgroundColor);
   assert.match(layout, /SplashScreen\.preventAutoHideAsync\(\)/u);
   assert.match(layout, /if \(!initialized\) return null/u);
-  assert.match(layout, /onShow=\{\(\) => \{ setLockVisible\(true\); SplashScreen\.hide\(\); \}\}/u);
+  assert.match(layout, /onShow=\{\(\) => \{[^\n]+setLockVisible\(true\); hideSplash\(\); clearResumeShield\(\); \}\}/u);
+  assert.match(layout, /if \(splashHidden\.current\) return/u);
   assert.doesNotMatch(layout, /splashOpacity|splashScale/u);
 });
 
@@ -267,7 +268,8 @@ test('vocabulary translation drafts accept three and four languages, reject dupl
 
 test('vocabulary notebook pages open the complete scrollable reader separately from word collection', () => {
   const reader = file('app/notebook/[id].tsx');
-  assert.match(reader, /msg\('uiWordCollection'\)[^\n]{0,15}\{words\.length\}/u);
+  assert.match(reader, /msg\('uiWordCollection'\)[^\n]{0,15}\{total\}/u);
+  assert.match(reader, /<FlatList data=\{rows \?\? \[\]\}/u);
   assert.match(reader, /msg\('uiNotebookPages'\)[^\n]{0,15}\{pages\.length\}/u);
   assert.match(reader, /pageId: page\.id/u);
   assert.match(reader, /numberOfLines=\{3\}/u);

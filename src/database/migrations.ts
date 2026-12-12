@@ -149,6 +149,14 @@ export const migrations: { version: number; sql: string }[] = [
       correct_answers INTEGER NOT NULL CHECK(correct_answers BETWEEN 0 AND total_questions),
       accuracy REAL NOT NULL CHECK(accuracy BETWEEN 0 AND 100)
     );
+  ` },
+  { version: 10, sql: `
+    CREATE INDEX idx_words_due_order ON vocabulary_words(favorite DESC,next_review,created_at DESC,id);
+    CREATE INDEX idx_words_alphabetical_order ON vocabulary_words(source COLLATE NOCASE,translation COLLATE NOCASE,id);
+    CREATE INDEX idx_words_newest_order ON vocabulary_words(created_at DESC,source COLLATE NOCASE,id);
+    CREATE INDEX idx_words_learning ON vocabulary_words(learned,next_review);
+    CREATE INDEX idx_vocabulary_entries_notebook ON vocabulary_entries(notebook_id,id);
+    CREATE INDEX idx_tasks_scheduled ON tasks(reminder_id) WHERE reminder_id IS NOT NULL AND completed=0;
   ` }
 ];
 

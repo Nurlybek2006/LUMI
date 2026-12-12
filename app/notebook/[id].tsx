@@ -1,18 +1,18 @@
 import { format, currentMessage as msg, useTranslation, useLanguage } from '@/localization/useLanguage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, FlatList, AccessibilityInfo, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { BookOpen, Edit3, Languages, Palette, Plus, Search } from 'lucide-react-native';
 import { coverTextColor, type Palette as AppPalette } from '@/services/appearance';
-import { AppScreen, usePaletteStyles, useAppAppearance, useNotebookTheme } from '@/components/ui';
-import { deleteNotebookPage, duplicateNotebookPage, getNotebook, listEntries, listNotebookPages, listNotebooks, listTasks, listWords, renameNotebookPage, updateNotebook, moveNotebookPage } from '@/database/repository';
+import { AppScreen, PrimaryButton, usePaletteStyles, useAppAppearance, useNotebookTheme } from '@/components/ui';
+import { deleteNotebookPage, duplicateNotebookPage, getNotebook, listEntries, listNotebookPages, listNotebooks, listTasks, renameNotebookPage, updateNotebook, moveNotebookPage } from '@/database/repository';
 import { readSetting, writeSetting } from '@/database/settings';
 import { themes, themeIds } from '@/themes/registry';
 import { mediaUri } from '@/services/media';
 import { paginateEntry, type RenderedBookPage } from '@/utils/pagination';
 import { localDate, wordCount } from '@/utils/core';
-import type { Entry, Notebook, NotebookPage, PlannerTask, ThemeId, VocabularyWord } from '@/types/models';
+import type { Entry, Notebook, NotebookPage, PlannerTask, ThemeId } from '@/types/models';
 import { VocabularyColumnsBlock } from '@/components/VocabularyColumnsBlock';
 import { LumiActionSheet, LumiBottomSheet, LumiConfirmDialog, LumiDialog } from '@/components/LumiModal';
 import { clampPageIndex, effectivePageAnimation, resolveNotebookPageIndex, resolvePageIndex, type PageAnimation } from '@/utils/pageTurn';
@@ -22,6 +22,7 @@ import { FormattedText } from '@/components/RichText';
 import { NotebookSpeechControls } from '@/components/NotebookSpeechControls';
 import { PronounceButton } from '@/components/SpeechButton';
 import { speech, useSpeechScope } from '@/services/speech';
+import { useVocabularyPages } from '@/components/useVocabularyPages';
 import { vocabularyLines } from '@/utils/vocabulary';
 
 export default function NotebookReaderScreen() {
@@ -182,23 +183,42 @@ function VocabularyNotebookReader({ book }: { book: Notebook }) {
   const { palette } = useAppAppearance();
   const styles = usePaletteStyles(createStyles);
   const readerStyles = usePaletteStyles(createReaderStyles);
-  const db = useSQLiteContext(); const [words, setWords] = useState<VocabularyWord[]>([]); const [pages, setPages] = useState<NotebookPage[]>([]);
+  const db = useSQLiteContext();
+  const [pages, setPages] = useState<NotebookPage[]>([]);
+  const today = localDate();
+  const selection = useMemo(() => ({ notebookId: book.id, includeUnassigned: true, today }), [book.id, today]);
+  const { rows, total, loading, failed, hasMore, refresh, loadMore } = useVocabularyPages(selection, false);
   const speechOwner = useSpeechScope(book.id);
-  const refresh = useCallback(async () => { const [items, storedPages] = await Promise.all([listWords(db, '', 'due', book.id), listNotebookPages(db, book.id)]); setWords(items); setPages(storedPages); }, [book.id, db]);
-  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    void listNotebookPages(db, book.id).then((items) => { if (active) setPages(items); }).catch(() => {});
+    return () => { active = false; };
+  }, [book.id, db]));
   const openVocabulary = () => router.push({ pathname: '/(tabs)/vocabulary', params: { notebookId: book.id } });
   const addPage = () => router.push({ pathname: '/notebook/[id]/edit', params: { id: book.id } });
-  return <AppScreen title={book.title} subtitle={format('dictionaryPages', words.length, pages.length)} themeId={book.themeId} right={<TouchableOpacity style={styles.tool} onPress={openVocabulary} accessibilityLabel={msg('uiOpenWordCollection')}><Languages size={17} color={palette.ink} /></TouchableOpacity>}>
-    <View style={readerStyles.vocabularySectionHeader}><Text style={readerStyles.archiveTitle}>{msg('uiWordCollection') + " "}{words.length}</Text><TouchableOpacity onPress={openVocabulary}><Text style={readerStyles.readAddText}>{msg('uiOpenWords')}</Text></TouchableOpacity></View>
-    <View style={{ gap: 9 }}>{words.map((word) => <View key={word.id} style={[readerStyles.notebookCard, { backgroundColor: palette.paper, borderColor: palette.line }]}>
+  return <AppScreen scroll={false} title={book.title} subtitle={format('dictionaryPages', total, pages.length)} themeId={book.themeId} right={<TouchableOpacity style={styles.tool} onPress={openVocabulary} accessibilityLabel={msg('uiOpenWordCollection')}><Languages size={17} color={palette.ink} /></TouchableOpacity>}>
+    <FlatList data={rows ?? []} keyExtractor={(word) => word.id} initialNumToRender={10}
+      ListHeaderComponent={<View style={readerStyles.vocabularySectionHeader}><Text style={readerStyles.archiveTitle}>{msg('uiWordCollection') + " "}{total}</Text><TouchableOpacity onPress={openVocabulary}><Text style={readerStyles.readAddText}>{msg('uiOpenWords')}</Text></TouchableOpacity></View>}
+      renderItem={({ item: word }) => <View style={[readerStyles.notebookCard, { backgroundColor: palette.paper, borderColor: palette.line }]}>
       <View style={readerStyles.translationList}>{vocabularyLines(word).map((item) => <View key={item.key} style={readerStyles.translationRow}>
         <Text style={readerStyles.languageTag}>{item.languageCode.toUpperCase()}</Text>
         <Text style={readerStyles.translationValue}>{item.value}</Text>
         <PronounceButton owner={speechOwner} wordId={word.id} line={item} />
       </View>)}</View>
-      {word.example ? <Text style={readerStyles.wordExample}>{word.example}</Text> : null}<Text style={readerStyles.wordStatus}>{word.favorite ? msg('uiFavoritesLabel') + " " : ''}{word.learned ? t('learned') : format('reviewDate', word.nextReview)}</Text><TouchableOpacity onPress={() => router.push({ pathname: '/(tabs)/vocabulary', params: { notebookId: book.id, wordId: word.id } })} style={readerStyles.wordEdit}><Text style={readerStyles.readAddText}>{t('readEdit')}</Text></TouchableOpacity>
-    </View>)}</View>
-    {!words.length ? <Text style={styles.emptyText}>{msg('uiNoDictionaryEntriesYet')}</Text> : null}
+        {word.example ? <Text style={readerStyles.wordExample}>{word.example}</Text> : null}
+        <Text style={readerStyles.wordStatus}>{word.favorite ? msg('uiFavoritesLabel') + ' ' : ''}{word.learned ? t('learned') : format('reviewDate', word.nextReview)}</Text>
+        <TouchableOpacity onPress={() => router.push({ pathname: '/(tabs)/vocabulary', params: { notebookId: book.id, wordId: word.id } })} style={readerStyles.wordEdit}>
+          <Text style={readerStyles.readAddText}>{t('readEdit')}</Text>
+        </TouchableOpacity>
+      </View>}
+      ItemSeparatorComponent={WordSeparator}
+      ListEmptyComponent={loading ? <ActivityIndicator color={palette.accent} accessibilityLabel={t('loading')} /> :
+        failed ? <PrimaryButton secondary title={t('voiceRetry')} onPress={() => void refresh()} /> :
+          <Text style={styles.emptyText}>{t('uiNoDictionaryEntriesYet')}</Text>}
+      ListFooterComponent={<>
+        {!!rows?.length && hasMore && (loading ?
+          <ActivityIndicator color={palette.accent} accessibilityLabel={t('loading')} /> :
+          <PrimaryButton secondary title={t(failed ? 'voiceRetry' : 'vocabularyLoadMore')} onPress={() => void loadMore()} />)}
     <View style={readerStyles.vocabularySectionHeader}><Text style={readerStyles.archiveTitle}>{msg('uiNotebookPages') + " "}{pages.length}</Text><TouchableOpacity onPress={addPage} style={readerStyles.pageAdd}><Plus size={15} color={palette.accent} /><Text style={readerStyles.readAddText}>{t('newPage')}</Text></TouchableOpacity></View>
     {pages.map((page, index) => <View key={page.id} style={[readerStyles.notebookCard, { backgroundColor: palette.paper, borderColor: palette.line }]}>
       <TouchableOpacity onPress={() => router.push({ pathname: '/notebook/[id]', params: { id: book.id, pageId: page.id } })} accessibilityRole="button" accessibilityLabel={format('openReader', page.title || `Бет ${index + 1}`)}>
@@ -211,7 +231,13 @@ function VocabularyNotebookReader({ book }: { book: Notebook }) {
       </View>
     </View>)}
     {!pages.length ? <View style={styles.empty}><Text style={styles.emptyText}>{msg('uiNoNotebookPagesYet')}</Text><TouchableOpacity style={[readerStyles.readAdd, { alignSelf: 'center', marginTop: 10 }]} onPress={addPage}><Plus size={15} color={palette.accent} /><Text style={readerStyles.readAddText}>{msg('uiAddFirstPage')}</Text></TouchableOpacity></View> : null}
+      </>}
+    />
   </AppScreen>;
+}
+
+function WordSeparator() {
+  return <View style={{ height: 9 }} />;
 }
 
 function PlannerNotebookReader({ book }: { book: Notebook }) {

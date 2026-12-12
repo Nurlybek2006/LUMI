@@ -1,5 +1,11 @@
 export const DEFAULT_AUTO_LOCK_MINUTES = 1;
 
+export function autoLockDelay(value: string | null): number {
+  if (value === null || !value.trim()) return DEFAULT_AUTO_LOCK_MINUTES;
+  const minutes = Number(value);
+  return Number.isFinite(minutes) && minutes >= 0 ? minutes : DEFAULT_AUTO_LOCK_MINUTES;
+}
+
 export function shouldAutoLockAfterBackground(input: {
   pinConfigured: boolean;
   backgroundedAt: number | null;

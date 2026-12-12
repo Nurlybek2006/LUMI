@@ -7,8 +7,8 @@ import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { BookOpenText, CheckCircle2, Flame, Languages, PenLine, Star, Target } from 'lucide-react-native';
 import { AppScreen, Card, useAppAppearance, usePaletteStyles } from '@/components/ui';
-import { getStats, listEntries } from '@/database/repository';
-import { addLocalDays, localDate, wordCount } from '@/utils/core';
+import { getStats } from '@/database/repository';
+import { addLocalDays, localDate } from '@/utils/core';
 import type { ReactNode } from 'react';
 import { UsageActivity } from '@/components/UsageActivity';
 
@@ -18,16 +18,17 @@ export default function StatisticsScreen() {
   const { palette } = useAppAppearance();
   const db = useSQLiteContext();
   const [stats, setStats] = useState({ entries: 0, words: 0, tasksDone: 0, tasksTotal: 0, wordsReviewedToday: 0, wordsLearned: 0, totalWords: 0, streak: 0, longest: 0, monthlyDays: [] as string[] });
-  const [wordsWritten, setWordsWritten] = useState(0);
   const [monthDays, setMonthDays] = useState<string[]>([]);
   const refresh = useCallback(async () => {
-    const [result, entries] = await Promise.all([getStats(db), listEntries(db)]);
-    setStats(result); setWordsWritten(entries.reduce((sum, entry) => sum + wordCount(`${entry.title} ${entry.content}`), 0));
     const start = addLocalDays(localDate(), -29);
-    const all = await db.getAllAsync<{ event_date: string }>(`SELECT event_date FROM activity_events WHERE event_date>=?
-      UNION SELECT entry_date AS event_date FROM entries WHERE entry_date>=?
-      UNION SELECT task_date AS event_date FROM tasks WHERE task_date>=?
-      UNION SELECT reviewed_at AS event_date FROM vocabulary_reviews WHERE reviewed_at>=?`, start, start, start, start);
+    const [result, all] = await Promise.all([
+      getStats(db, 'journal'),
+      db.getAllAsync<{ event_date: string }>(`SELECT event_date FROM activity_events WHERE event_date>=?
+        UNION SELECT entry_date AS event_date FROM entries WHERE entry_date>=?
+        UNION SELECT task_date AS event_date FROM tasks WHERE task_date>=?
+        UNION SELECT reviewed_at AS event_date FROM vocabulary_reviews WHERE reviewed_at>=?`, start, start, start, start),
+    ]);
+    setStats(result);
     setMonthDays(all.map((row) => row.event_date));
   }, [db]);
   useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
@@ -39,7 +40,7 @@ export default function StatisticsScreen() {
   return <AppScreen title={t('stats')} subtitle={format('activityTotals', stats.entries, stats.tasksTotal, stats.words)}>
     <View style={styles.streakRow}><Card style={styles.streakCard} color={palette.iconContainer}><Flame size={21} color={palette.accentForeground} /><Text style={styles.streakValue}>{stats.streak}</Text><Text style={styles.streakLabel}>{msg('uiDayStreak')}</Text></Card><Card style={styles.streakCard} color={palette.iconContainer}><Star size={20} color={palette.success} /><Text style={styles.streakValue}>{stats.longest}</Text><Text style={styles.streakLabel}>{msg('uiLongestStreak')}</Text></Card></View>
     <UsageActivity />
-    <Text style={styles.heading}>{msg('uiJournalPages')}</Text><View style={styles.metrics}><Metric icon={<BookOpenText size={19} color={palette.accentForeground} />} value={stats.entries} label={msg('uiNote')} tint={palette.iconContainer} /><Metric icon={<PenLine size={19} color={palette.accentForeground} />} value={wordsWritten} label={msg('uiWordsWritten')} tint={palette.iconContainer} /></View>
+    <Text style={styles.heading}>{msg('uiJournalPages')}</Text><View style={styles.metrics}><Metric icon={<BookOpenText size={19} color={palette.accentForeground} />} value={stats.entries} label={msg('uiNote')} tint={palette.iconContainer} /><Metric icon={<PenLine size={19} color={palette.accentForeground} />} value={stats.totalWords} label={msg('uiWordsWritten')} tint={palette.iconContainer} /></View>
     <Card style={styles.monthCard}><View style={styles.monthHead}><View style={{ flex: 1 }}><Text style={styles.cardTitle}>{msg('uiLast30Days')}</Text><Text style={styles.monthSub}>{t('contentActivity')}</Text></View><Text style={styles.monthSub}>{monthDays.length} {noun('days',monthDays.length)}</Text></View><View style={styles.activityGrid}>{lastDays.map((date) => <View key={date} style={[styles.activityCell, activitySet.has(date) ? styles.activityOn : null]} />)}</View><View style={styles.activityLegend}><Text style={styles.legendText}>{msg('uiNoActivity')}</Text>{[palette.iconContainer, palette.accent].map((color) => <View key={color} style={[styles.legendCell, { backgroundColor: color }]} />)}<Text style={styles.legendText}>{msg('uiActive')}</Text></View></Card>
     <Text style={styles.heading}>{msg('uiPlanning')}</Text><Card style={styles.metricWide}><View style={styles.metricIcon}><CheckCircle2 size={20} color={palette.success} /></View><View style={{ flex: 1 }}><Text style={styles.metricLabel}>{msg('uiCompletedTasksLabel')}</Text><Text style={styles.metricValue}>{stats.tasksDone} <Text style={styles.metricSmall}>/ {stats.tasksTotal}</Text></Text><View style={styles.track}><View style={[styles.fill, { width: `${completion}%`, backgroundColor: palette.success }]} /></View></View><Text style={styles.percent}>{completion}%</Text></Card>
     <Text style={styles.heading}>{msg('uiWordCollectionLabel')}</Text><View style={styles.metrics}><Metric icon={<Languages size={19} color={palette.accentForeground} />} value={stats.words} label={t('allWords')} tint={palette.iconContainer} /><Metric icon={<Target size={19} color={palette.success} />} value={stats.wordsLearned} label={t('learned')} tint={palette.iconContainer} /></View><Card style={styles.metricWide}><View style={[styles.metricIcon, { backgroundColor: palette.iconContainer }]}><Star size={19} color={palette.accentForeground} /></View><View style={{ flex: 1 }}><Text style={styles.metricLabel}>{msg('uiReviewedToday')}</Text><Text style={styles.metricValue}>{stats.wordsReviewedToday} <Text style={styles.metricSmall}>{msg('uiWords')}</Text></Text></View></Card>

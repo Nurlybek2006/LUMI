@@ -366,5 +366,5 @@ test('planner task form uses the keyboard-aware sheet with reachable Save and Ca
   assert.match(sheet, /hardwareBackPress/u);
   assert.match(sheet, /keyboardShouldPersistTaps="handled"/u);
   assert.match(sheet, /useSafeAreaInsets/u);
-  assert.match(file('app/(tabs)/_layout.tsx'), /sheetOpen \? \{ display: 'none' \}/u);
+  assert.match(file('app/(tabs)/_layout.tsx'), /sheetOpen \? \{ display: 'none'(?: as const)? \}/u);
 });

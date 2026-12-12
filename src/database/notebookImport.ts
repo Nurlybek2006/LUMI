@@ -1,6 +1,7 @@
 import type { EntryBlock } from '../types/models.ts';
 import { notebookPlainText, type NotebookJson, type PortablePage } from '../services/notebookJson.ts';
 import { normalizeLegacyLanguageOrder, normalizeLegacyTranslationCodes } from '../utils/vocabularyLanguages.ts';
+import { markVocabularyChanged } from './vocabularyRevision.ts';
 
 type Value = string | number | null;
 interface ImportConnection {
@@ -89,5 +90,6 @@ export async function insertImportedNotebook(
       }
     }
   });
+  if (book.vocabulary.words.length) markVocabularyChanged();
   return notebookId;
 }

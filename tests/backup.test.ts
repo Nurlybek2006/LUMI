@@ -149,7 +149,7 @@ test('a version 8 database normalizes legacy vocabulary on upgrade and retains t
     } as unknown as Parameters<typeof migrateDatabase>[0];
     await migrateDatabase(adapter);
     await migrateDatabase(adapter);
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 9);
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, migrations.at(-1)?.version);
     assert.deepEqual(db.prepare('SELECT language_code FROM vocabulary_notebook_languages ORDER BY display_order').all().map(Object.values), [['ru'], ['en']]);
     assert.deepEqual(db.prepare('SELECT language_code,value FROM vocabulary_translations ORDER BY display_order').all().map(Object.values), [['ru', 'друг'], ['en', 'friend']]);
   } finally { db.close(); }

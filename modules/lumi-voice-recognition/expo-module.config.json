@@ -1,6 +1,9 @@
 {
   "platforms": ["android"],
   "android": {
-    "modules": ["app.lumi.voicerecognition.LumiVoiceRecognitionModule"]
+    "modules": [
+      "app.lumi.voicerecognition.LumiVoiceRecognitionModule",
+      "app.lumi.voicerecognition.LumiWindowAppearanceModule"
+    ]
   }
 }

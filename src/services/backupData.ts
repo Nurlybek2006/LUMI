@@ -1,4 +1,5 @@
 import { normalizeStoredVocabulary } from '../database/vocabularyLanguages.ts';
+import { markVocabularyChanged } from '../database/vocabularyRevision.ts';
 
 export const backupTableNames = ['notebooks', 'entries', 'entry_blocks', 'media_assets', 'notebook_pages', 'notebook_page_media', 'tasks', 'vocabulary_words', 'vocabulary_entries', 'vocabulary_translations', 'vocabulary_notebook_languages', 'vocabulary_reviews', 'app_settings', 'activity_events'] as const;
 export type BackupTableName = (typeof backupTableNames)[number];
@@ -122,4 +123,5 @@ export async function replaceBackupTables(db: BackupDatabase, input: BackupData)
     const violations = await db.getAllAsync<{ table: string }>('PRAGMA foreign_key_check');
     if (violations.length) throw new Error('Restored data has invalid relationships.');
   });
+  markVocabularyChanged();
 }

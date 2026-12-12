@@ -15,7 +15,7 @@ import { themes, themeIds } from '@/themes/registry';
 import type { ThemeId } from '@/types/models';
 import { PinPad, NewPin } from '@/components/PinPad';
 import { legacyPin, verifyPin, setPin, removePin, hasPin, setBiometricEnabled } from '@/services/security';
-import { DEFAULT_AUTO_LOCK_MINUTES } from '@/services/lockPolicy';
+import { autoLockDelay, DEFAULT_AUTO_LOCK_MINUTES } from '@/services/lockPolicy';
 import { useSession } from '@/store/session';
 import { exportBackup, importBackup } from '@/services/backup';
 import { scheduleDailyReminder, syncTaskReminders } from '@/services/notifications';
@@ -49,10 +49,23 @@ export default function SettingsScreen() {
       hasPin(), readSetting(db, 'auto_lock_minutes'), readSetting(db, 'default_theme'), readSetting(db, 'reduced_motion'), readSetting(db, 'local_reminder'), import('@/services/security').then((module) => module.biometricEnabled()), readSetting(db, 'page_animation')
     ]);
     setLegacy(await legacyPin());
+    useSession.setState({ delayMinutes: autoLockDelay(lockDelay) });
     setPinOn(pinConfigured); setAutoLock(lockDelay ?? String(DEFAULT_AUTO_LOCK_MINUTES)); setDefaultTheme((selectedTheme as ThemeId) || 'warm'); setReducedMotion(motion === 'true'); setReminder(reminderOn === 'true'); setBiometrics(bioEnabled); setPageAnimation(animation ?? 'smooth');
     const mediaDir = new Directory(Paths.document, 'media'); setStorageSize(mediaDir.size ?? 0);
   }, [db]);
   useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
+
+  const saveAutoLock = async (value: string) => {
+    const previous = autoLock;
+    setAutoLock(value);
+    useSession.setState({ delayMinutes: autoLockDelay(value) });
+    try { await writeSetting(db, 'auto_lock_minutes', value); }
+    catch {
+      setAutoLock(previous);
+      useSession.setState({ delayMinutes: autoLockDelay(previous) });
+      Alert.alert(t('uiSaveError'), t('uiPleaseTryAgain'));
+    }
+  };
 
   const savePin = async (pin: string) => {
     setWorking(true);
@@ -91,8 +104,9 @@ export default function SettingsScreen() {
     try {
       const result = await importBackup(db, (counts) => new Promise((resolve) => Alert.alert(msg('uiReplaceExistingData'), format('restoreWarning', counts.notebookCount, counts.entryCount), [{ text: msg('cancel'), style: 'cancel', onPress: () => resolve(false) }, { text: msg('uiReplace'), style: 'destructive', onPress: () => resolve(true) }])));
       if (result.cancelled) return;
+      await refresh();
       await syncTaskReminders(db);
-      await refresh(); Alert.alert(msg('uiRestoreComplete'), format('restoreResult', result.notebookCount, result.entryCount));
+      Alert.alert(msg('uiRestoreComplete'), format('restoreResult', result.notebookCount, result.entryCount));
     } catch (error) { Alert.alert(msg('uiCouldNotReadBackup'), error instanceof Error ? error.message : msg('uiInvalidFileFormatOrDamagedBackup')); }
     finally { setWorking(false); }
   };
@@ -103,7 +117,7 @@ export default function SettingsScreen() {
       <SettingRow icon={<LockKeyhole size={18} color={palette.accent} />} title={t('pinLock')} subtitle={pinOn ? msg('uiEnabledLocksWhenReturningFromBackground') : msg('uiSetAnOptionalFourDigitPin')}><Switch value={pinOn} onValueChange={togglePin} trackColor={{ true: palette.accent }} /></SettingRow>
       {pinOn && <PrimaryButton secondary title={t('changePin')} onPress={() => setChangeAuth(true)} />}
       <SettingRow icon={<Fingerprint size={18} color={palette.success} />} title={t('biometricUnlock')} subtitle={pinOn ? msg('uiUseFingerprintOrFaceRecognitionOnSupported') : msg('uiEnablePinLockFirst')}><Switch value={biometrics} disabled={!pinOn} onValueChange={(value) => void toggleBiometric(value)} trackColor={{ true: palette.accent }} /></SettingRow>
-      <View style={[styles.settingLine, { borderBottomColor: appearance.palette.divider }]}><View style={styles.settingIcon}><Smartphone size={18} color={appearance.palette.icon} /></View><View style={{ flex: 1 }}><Text style={styles.settingTitle}>{t('autoLock')}</Text><Text style={styles.settingSub}>{msg('uiWhenReturningFromTheBackground')}</Text><View style={styles.optionRow}>{([['0', msg('uiImmediately')], ['1', msg('ui1Min')], ['5', msg('ui5Min')], ['15', msg('ui15Min')]] as const).map(([value, label]) => { const active = autoLock === value; return <TouchableOpacity key={value} onPress={() => { setAutoLock(value); void writeSetting(db, 'auto_lock_minutes', value); }} style={[styles.option, active ? styles.optionActive : null, { backgroundColor: active ? appearance.palette.selectedBackground : appearance.palette.accentSurface }]}><Text style={[styles.optionText, { color: active ? appearance.palette.selectedText : appearance.palette.secondaryText }]}>{label}</Text></TouchableOpacity>; })}</View></View></View>
+      <View style={[styles.settingLine, { borderBottomColor: appearance.palette.divider }]}><View style={styles.settingIcon}><Smartphone size={18} color={appearance.palette.icon} /></View><View style={{ flex: 1 }}><Text style={styles.settingTitle}>{t('autoLock')}</Text><Text style={styles.settingSub}>{msg('uiWhenReturningFromTheBackground')}</Text><View style={styles.optionRow}>{([['0', msg('uiImmediately')], ['1', msg('ui1Min')], ['5', msg('ui5Min')], ['15', msg('ui15Min')]] as const).map(([value, label]) => { const active = autoLock === value; return <TouchableOpacity key={value} onPress={() => void saveAutoLock(value)} style={[styles.option, active ? styles.optionActive : null, { backgroundColor: active ? appearance.palette.selectedBackground : appearance.palette.accentSurface }]}><Text style={[styles.optionText, { color: active ? appearance.palette.selectedText : appearance.palette.secondaryText }]}>{label}</Text></TouchableOpacity>; })}</View></View></View>
       <SettingRow icon={<Moon size={18} color={palette.accentForeground} />} title={t('motion')} subtitle={msg('uiGentlerPageAndScreenTransitions')}><Switch value={reducedMotion} onValueChange={(value) => { setReducedMotion(value); void writeSetting(db, 'reduced_motion', String(value)); }} trackColor={{ true: palette.accent }} /></SettingRow>
     </Card>
     <Card style={styles.privacyNote}><ShieldCheck size={17} color={palette.green} /><Text style={styles.privacyCopy}>{msg('uiThePinVerifierIsKeptInDevice')}</Text></Card>

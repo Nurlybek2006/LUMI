@@ -59,10 +59,17 @@ export const ThemedView = forwardRef<ComponentRef<typeof View>, ViewProps>(funct
 
 export function AppScreen({ children, title, titleLines, subtitle, themeId, scroll = true, right, contentStyle }: PropsWithChildren<{ title?: string; titleLines?: number; subtitle?: string; themeId?: ThemeId; scroll?: boolean; right?: ReactNode; contentStyle?: ViewStyle }>) {
   const t = useTranslation();
-  const router = useRouter(); const segments = useSegments() as string[]; const theme = useNotebookTheme(themeId ?? 'warm'); const isTopTab = segments[0] === '(tabs)' && ['', 'index', 'editor', 'planner', 'vocabulary', 'games', 'more'].includes(segments[1] ?? ''); const canShowBack = useCanGoBack() && !isTopTab;
+  const router = useRouter();
+  const segments = useSegments() as string[];
+  const theme = useNotebookTheme(themeId ?? 'warm');
+  const isInTabs = segments[0] === '(tabs)';
+  const tab = segments[1] ?? '';
+  const isTopTab = isInTabs && (segments.length <= 2 || (tab === 'games' && segments[2] === 'index')) &&
+    ['', 'index', 'editor', 'planner', 'vocabulary', 'games', 'more'].includes(tab);
+  const canShowBack = useCanGoBack() && !isTopTab;
   const body = <View style={[styles.content, contentStyle]}>{children}</View>;
   const appearance = useAppAppearance(); const pageColor = themeId ? theme.page : appearance.palette.background; const inkColor = themeId ? theme.ink : appearance.palette.ink; const mutedColor = themeId ? theme.muted : appearance.palette.muted;
-  return <SafeAreaView style={[styles.safe, { backgroundColor: appearance.palette.background }]} edges={segments[0] === '(tabs)' ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']}>
+  return <SafeAreaView style={[styles.safe, { backgroundColor: appearance.palette.background }]} edges={isInTabs ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']}>
     <View style={[styles.safe, { backgroundColor: pageColor }]}>
     {(title || right) && <View style={[styles.header, { backgroundColor: pageColor }]}>
       {canShowBack ? <TouchableOpacity onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel={t('back')} hitSlop={8}><ArrowLeft size={21} color={inkColor} /></TouchableOpacity> : <View style={styles.back}><Text style={[styles.brandSmall, { color: appearance.palette.accent }]}>L</Text></View>}

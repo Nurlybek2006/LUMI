@@ -6,6 +6,8 @@ import { resolveNotebookPageId } from '@/services/pageAutosave';
 import type { Entry, EntryBlock, Notebook, NotebookPage, NotebookType, PlannerTask, VocabularyWord } from '@/types/models';
 import { matchesVocabularySearch } from '@/utils/vocabulary';
 import { defaultVocabularyLanguages, isValidVocabularyLanguageOrder, normalizeLegacyLanguageOrder, normalizeLegacyTranslationCodes } from '@/utils/vocabularyLanguages';
+import { queryVocabularyPage, type VocabularySelection, type VocabularySort } from './vocabularyQueries.ts';
+import { markVocabularyChanged } from './vocabularyRevision.ts';
 
 const id = (): string => randomUUID();
 const now = (): string => new Date().toISOString();
@@ -20,8 +22,8 @@ const entryModel = (r: EntryRow): Entry => ({ id: r.id, notebookId: r.notebook_i
 const taskModel = (r: TaskRow): PlannerTask => ({ id: r.id, date: r.task_date, reminderId: r.reminder_id, title: r.title, priority: r.priority, dueTime: r.due_time, completed: Boolean(r.completed), sortOrder: r.sort_order, createdAt: r.created_at, ...(r.notebook_id ? { notebookId: r.notebook_id } : {}) });
 const wordModel = (r: WordRow): VocabularyWord => ({ id: r.id, source: r.source, translation: r.translation, sourceLanguage: r.source_language, targetLanguage: r.target_language, example: r.example, exampleTranslation: r.example_translation, notes: r.notes, favorite: Boolean(r.favorite), learned: Boolean(r.learned), repetitions: r.repetitions, nextReview: r.next_review, createdAt: r.created_at, ...(r.vocabulary_notebook_id ? { notebookId: r.vocabulary_notebook_id } : {}), ...(r.vocabulary_tags_json ? { tags: JSON.parse(r.vocabulary_tags_json) as string[] } : {}) });
 
-export async function listNotebooks(db: SQLite.SQLiteDatabase): Promise<Notebook[]> {
-  return (await db.getAllAsync<NotebookRow>('SELECT * FROM notebooks ORDER BY sort_order, created_at')).map(notebookModel);
+export async function listNotebooks(db: SQLite.SQLiteDatabase, type?: NotebookType): Promise<Notebook[]> {
+  return (await db.getAllAsync<NotebookRow>(`SELECT * FROM notebooks ${type ? 'WHERE type=?' : ''} ORDER BY sort_order, created_at`, ...(type ? [type] : []))).map(notebookModel);
 }
 export async function createNotebook(db: SQLite.SQLiteDatabase, title: string, themeId = 'warm', type: NotebookType = 'general'): Promise<string> {
   const timestamp = now(); const newId = id();
@@ -39,6 +41,7 @@ export async function updateNotebook(db: SQLite.SQLiteDatabase, notebookId: stri
 }
 export async function deleteNotebook(db: SQLite.SQLiteDatabase, notebookId: string): Promise<void> {
   await db.runAsync('DELETE FROM notebooks WHERE id=?', notebookId);
+  markVocabularyChanged();
 }
 export async function reorderNotebook(db: SQLite.SQLiteDatabase, notebookId: string, direction: -1 | 1): Promise<void> {
   const rows = await listNotebooks(db); const index = rows.findIndex((item) => item.id === notebookId); const other = rows[index + direction];
@@ -132,6 +135,11 @@ export async function listTasks(db: SQLite.SQLiteDatabase, date: string, noteboo
   const rows = notebookId ? await db.getAllAsync<TaskRow>('SELECT * FROM tasks WHERE task_date=? AND (notebook_id=? OR (?=\'plans\' AND notebook_id IS NULL)) ORDER BY sort_order,created_at', date, notebookId, notebookId) : await db.getAllAsync<TaskRow>('SELECT * FROM tasks WHERE task_date=? ORDER BY sort_order,created_at', date);
   return rows.map(taskModel);
 }
+export async function listTaskPreview(db: SQLite.SQLiteDatabase, date: string) {
+  const rows = await db.getAllAsync<{ title: string; completed: number }>(
+    'SELECT title,completed FROM tasks WHERE task_date=? ORDER BY sort_order,created_at,id LIMIT 3', date);
+  return rows.map((row) => ({ title: row.title, completed: Boolean(row.completed) }));
+}
 export async function getTask(db: SQLite.SQLiteDatabase, taskId: string): Promise<PlannerTask | null> {
   const row = await db.getFirstAsync<TaskRow>('SELECT * FROM tasks WHERE id=?', taskId);
   return row ? taskModel(row) : null;
@@ -164,12 +172,27 @@ export async function reorderTask(db: SQLite.SQLiteDatabase, date: string, taskI
   });
 }
 
-export type VocabularySort = 'due' | 'alphabetical' | 'newest';
 export async function listWords(db: SQLite.SQLiteDatabase, query = '', sort: VocabularySort = 'due', notebookId?: string, includeUnassigned = true): Promise<VocabularyWord[]> {
   const ordering = sort === 'alphabetical' ? 'w.source COLLATE NOCASE, w.translation COLLATE NOCASE' : sort === 'newest' ? 'w.created_at DESC, w.source COLLATE NOCASE' : 'w.favorite DESC, w.next_review, w.created_at DESC';
   const scope = notebookId ? (includeUnassigned ? '(ve.notebook_id=? OR ve.notebook_id IS NULL)' : 've.notebook_id=?') : '1=1';
   // Search is applied after the translations are attached: SQLite LIKE folds only ASCII case.
   const rows = await db.getAllAsync<WordRow>(`SELECT w.*,ve.notebook_id AS vocabulary_notebook_id,ve.tags_json AS vocabulary_tags_json FROM vocabulary_words w LEFT JOIN vocabulary_entries ve ON ve.id=w.id WHERE ${scope} ORDER BY ${ordering}`, ...(notebookId ? [notebookId] : []));
+  const words = await hydrateVocabularyWords(db, rows);
+  return query.trim() ? words.filter((word) => matchesVocabularySearch(word, query)) : words;
+}
+
+export async function listVocabularyPage(db: SQLite.SQLiteDatabase, selection: VocabularySelection, offset: number): Promise<VocabularyWord[]> {
+  return hydrateVocabularyWords(db, await queryVocabularyPage<WordRow>(db, selection, offset));
+}
+
+export async function getVocabularyWordsByIds(db: SQLite.SQLiteDatabase, ids: readonly string[]): Promise<VocabularyWord[]> {
+  if (!ids.length) return [];
+  const rows = await db.getAllAsync<WordRow>(`SELECT w.*,ve.notebook_id AS vocabulary_notebook_id,ve.tags_json AS vocabulary_tags_json
+    FROM vocabulary_words w LEFT JOIN vocabulary_entries ve ON ve.id=w.id WHERE w.id IN (${ids.map(() => '?').join(',')})`, ...ids);
+  return hydrateVocabularyWords(db, rows);
+}
+
+async function hydrateVocabularyWords(db: SQLite.SQLiteDatabase, rows: readonly WordRow[]): Promise<VocabularyWord[]> {
   const words = rows.map(wordModel); const translationsByWord = new Map<string, VocabularyWord['translations']>();
   for (let offset = 0; offset < words.length; offset += 900) {
     const batch = words.slice(offset, offset + 900); if (!batch.length) continue;
@@ -190,7 +213,7 @@ export async function listWords(db: SQLite.SQLiteDatabase, query = '', sort: Voc
       word.targetLanguage = word.translations[1]?.languageCode ?? word.targetLanguage;
     }
   }
-  return query.trim() ? words.filter((word) => matchesVocabularySearch(word, query)) : words;
+  return words;
 }
 export async function saveWord(db: SQLite.SQLiteDatabase, input: Partial<VocabularyWord> & Pick<VocabularyWord, 'source' | 'translation'>): Promise<void> {
   const wordId = input.id ?? id(); const date = localDate();
@@ -211,6 +234,7 @@ export async function saveWord(db: SQLite.SQLiteDatabase, input: Partial<Vocabul
   await db.runAsync('DELETE FROM vocabulary_translations WHERE entry_id=?', wordId);
   for (let index = 0; index < pair.length; index += 1) { const item = pair[index]!; await db.runAsync('INSERT INTO vocabulary_translations(id,entry_id,language_code,value,display_order) VALUES(?,?,?,?,?)', `${wordId}:legacy:${item.languageCode}`, wordId, item.languageCode, item.value, index); }
   });
+  markVocabularyChanged();
 }
 export type MultilingualWordInput = { id?: string; notebookId?: string; translations: { id?: string; languageCode: string; value: string }[]; example?: string; exampleTranslation?: string; notes?: string; tags?: string[]; favorite?: boolean; learned?: boolean; repetitions?: number; nextReview?: string; createdAt?: string };
 type PreparedWord = { input: MultilingualWordInput; clean: { id?: string; languageCode: string; value: string }[]; wordId: string };
@@ -257,12 +281,14 @@ async function writeMultilingualWord(db: SQLite.SQLiteDatabase, { input, clean, 
 export async function saveMultilingualWord(db: SQLite.SQLiteDatabase, input: MultilingualWordInput): Promise<string> {
   const prepared = prepareMultilingualWord(input);
   await db.withTransactionAsync(() => writeMultilingualWord(db, prepared));
+  markVocabularyChanged();
   return prepared.wordId;
 }
 /** Saves many entries in one transaction: every row is validated first, and a failure saves none. */
 export async function saveMultilingualWords(db: SQLite.SQLiteDatabase, inputs: readonly MultilingualWordInput[]): Promise<string[]> {
   const prepared = inputs.map(prepareMultilingualWord);
   await db.withTransactionAsync(async () => { for (const item of prepared) await writeMultilingualWord(db, item); });
+  if (prepared.length) markVocabularyChanged();
   return prepared.map((item) => item.wordId);
 }
 export async function listVocabularyLanguages(db: SQLite.SQLiteDatabase, notebookId: string): Promise<string[]> {
@@ -280,18 +306,26 @@ export async function saveVocabularyLanguages(db: SQLite.SQLiteDatabase, noteboo
     }
   });
 }
-export async function deleteWord(db: SQLite.SQLiteDatabase, wordId: string): Promise<void> { await db.withTransactionAsync(async () => { await db.runAsync('DELETE FROM vocabulary_entries WHERE id=?', wordId); await db.runAsync('DELETE FROM vocabulary_words WHERE id=?', wordId); }); }
+export async function deleteWord(db: SQLite.SQLiteDatabase, wordId: string): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM vocabulary_entries WHERE id=?', wordId);
+    await db.runAsync('DELETE FROM vocabulary_words WHERE id=?', wordId);
+  });
+  markVocabularyChanged();
+}
 export async function setWordFavorite(db: SQLite.SQLiteDatabase, wordId: string, favorite: boolean): Promise<void> {
   await db.withExclusiveTransactionAsync(async (txn) => {
     await txn.runAsync('UPDATE vocabulary_words SET favorite=? WHERE id=?', Number(favorite), wordId);
     await txn.runAsync('UPDATE vocabulary_entries SET favorite=?,updated_at=? WHERE id=?', Number(favorite), now(), wordId);
   });
+  markVocabularyChanged();
 }
 export async function setWordLearningStatus(db: SQLite.SQLiteDatabase, wordId: string, learned: boolean): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.runAsync('UPDATE vocabulary_words SET learned=?,repetitions=CASE WHEN ?=1 THEN repetitions ELSE 0 END,next_review=CASE WHEN ?=1 THEN next_review ELSE ? END WHERE id=?', learned ? 1 : 0, learned ? 1 : 0, learned ? 1 : 0, localDate(), wordId);
     await db.runAsync('UPDATE vocabulary_entries SET learned=?,repetitions=CASE WHEN ?=1 THEN repetitions ELSE 0 END,next_review=CASE WHEN ?=1 THEN next_review ELSE ? END,updated_at=? WHERE id=?', learned ? 1 : 0, learned ? 1 : 0, learned ? 1 : 0, localDate(), now(), wordId);
   });
+  markVocabularyChanged();
 }
 export async function reviewWord(db: SQLite.SQLiteDatabase, word: VocabularyWord, remembered: boolean, nextDate: string, repetitions: number): Promise<void> {
   const date = localDate();
@@ -301,25 +335,40 @@ export async function reviewWord(db: SQLite.SQLiteDatabase, word: VocabularyWord
     await db.runAsync('INSERT INTO vocabulary_reviews(id,word_id,reviewed_at,remembered,repetition,next_review) VALUES(?,?,?,?,?,?)', id(), word.id, date, remembered ? 1 : 0, repetitions, nextDate);
     await db.runAsync('INSERT INTO activity_events(id,event_type,event_date,reference_id,created_at) VALUES(?,?,?,?,?)', id(), 'review', date, word.id, now());
   });
+  markVocabularyChanged();
 }
-export async function getStats(db: SQLite.SQLiteDatabase): Promise<{ entries: number; words: number; tasksDone: number; tasksTotal: number; wordsReviewedToday: number; wordsLearned: number; totalWords: number; streak: number; longest: number; monthlyDays: string[] }> {
-  const [entryDateRows, pageDateRows, entryTextRows, pageTextRows] = await Promise.all([
+export async function getNotebookItemCounts(db: SQLite.SQLiteDatabase): Promise<Record<string, number>> {
+  const rows = await db.getAllAsync<{ id: string; count: number }>(`
+    WITH counts AS (
+      SELECT notebook_id, 'journal' AS kind, COUNT(*) AS amount FROM entries GROUP BY notebook_id
+      UNION ALL SELECT notebook_id, 'general', COUNT(*) FROM notebook_pages GROUP BY notebook_id
+      UNION ALL SELECT notebook_id, 'planner', COUNT(*) FROM tasks GROUP BY notebook_id
+      UNION ALL SELECT ve.notebook_id, 'vocabulary', COUNT(*) FROM vocabulary_words w
+        LEFT JOIN vocabulary_entries ve ON ve.id=w.id GROUP BY ve.notebook_id
+    )
+    SELECT n.id, COALESCE(c.amount,0) + CASE WHEN n.type='vocabulary' THEN
+      COALESCE((SELECT amount FROM counts WHERE notebook_id IS NULL AND kind='vocabulary'),0) ELSE 0 END AS count
+    FROM notebooks n LEFT JOIN counts c ON c.notebook_id=n.id AND c.kind=n.type`);
+  return Object.fromEntries(rows.map(({ id, count }) => [id, count]));
+}
+
+export async function getStats(db: SQLite.SQLiteDatabase, wordTotals: 'all' | 'journal' | 'none' = 'all'): Promise<{ entries: number; words: number; tasksDone: number; tasksTotal: number; wordsReviewedToday: number; wordsLearned: number; totalWords: number; streak: number; longest: number; monthlyDays: string[] }> {
+  const [entryDateRows, pageDateRows, textRows, counts] = await Promise.all([
     db.getAllAsync<{ entry_date: string }>('SELECT DISTINCT entry_date FROM entries WHERE content<>\'\' OR title<>\'\''),
     db.getAllAsync<{ entry_date: string }>("SELECT DISTINCT substr(updated_at,1,10) AS entry_date FROM notebook_pages WHERE content<>'' OR title<>''"),
-    db.getAllAsync<{ title: string; content: string }>('SELECT title,content FROM entries'),
-    db.getAllAsync<{ title: string; content: string }>('SELECT title,content FROM notebook_pages')
+    wordTotals === 'none' ? [] : db.getAllAsync<{ title: string; content: string }>('SELECT title,content FROM entries' +
+      (wordTotals === 'all' ? ' UNION ALL SELECT title,content FROM notebook_pages' : '')),
+    db.getFirstAsync<{ entries: number; words: number; tasksDone: number; tasksTotal: number; reviewed: number; learned: number }>(`SELECT
+      (SELECT COUNT(*) FROM entries WHERE title<>'' OR content<>'' OR tags_json<>'[]' OR mood IS NOT NULL)
+        + (SELECT COUNT(*) FROM notebook_pages WHERE title<>'' OR content<>'' OR blocks_json<>'[]') AS entries,
+      (SELECT COUNT(*) FROM vocabulary_words) AS words,
+      (SELECT COUNT(*) FROM tasks WHERE completed=1) AS tasksDone,
+      (SELECT COUNT(*) FROM tasks) AS tasksTotal,
+      (SELECT COUNT(*) FROM vocabulary_reviews WHERE reviewed_at=?) AS reviewed,
+      (SELECT COUNT(*) FROM vocabulary_words WHERE learned=1) AS learned`, localDate()),
   ]);
   const entryDates = [...new Set([...entryDateRows, ...pageDateRows].map((row) => row.entry_date))];
-  const textRows = [...entryTextRows, ...pageTextRows];
   const wordsWritten = textRows.reduce((sum, row) => sum + wordCount(`${row.title} ${row.content}`), 0);
-  const [entries, generalPages, words, tasksDone, tasksTotal, reviewed, learned] = await Promise.all([
-    db.getFirstAsync<{ count: number }>("SELECT COUNT(*) AS count FROM entries WHERE title<>'' OR content<>'' OR tags_json<>'[]' OR mood IS NOT NULL"),
-    db.getFirstAsync<{ count: number }>("SELECT COUNT(*) AS count FROM notebook_pages WHERE title<>'' OR content<>'' OR blocks_json<>'[]'"),
-    db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM vocabulary_words'),
-    db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM tasks WHERE completed=1'), db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM tasks'),
-    db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM vocabulary_reviews WHERE reviewed_at=?', localDate()),
-    db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM vocabulary_words WHERE learned=1')
-  ]);
   const month = localDate().slice(0, 7);
-  return { entries: (entries?.count ?? 0) + (generalPages?.count ?? 0), words: words?.count ?? 0, tasksDone: tasksDone?.count ?? 0, tasksTotal: tasksTotal?.count ?? 0, wordsReviewedToday: reviewed?.count ?? 0, wordsLearned: learned?.count ?? 0, totalWords: wordsWritten, streak: writingStreak(entryDates), longest: longestStreak(entryDates), monthlyDays: entryDates.filter((date) => date.startsWith(month)) };
+  return { entries: counts?.entries ?? 0, words: counts?.words ?? 0, tasksDone: counts?.tasksDone ?? 0, tasksTotal: counts?.tasksTotal ?? 0, wordsReviewedToday: counts?.reviewed ?? 0, wordsLearned: counts?.learned ?? 0, totalWords: wordsWritten, streak: writingStreak(entryDates), longest: longestStreak(entryDates), monthlyDays: entryDates.filter((date) => date.startsWith(month)) };
 }

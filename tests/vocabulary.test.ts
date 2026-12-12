@@ -88,14 +88,14 @@ test('bulk import is atomic and saving a word keeps its review schedule', () => 
   assert.ok(upsert.includes('learned=excluded.learned'));
   assert.ok(!/repetitions|next_review/u.test(upsert));
   // Review scheduling is unchanged.
-  const review = file('app/review.tsx');
+  const review = file('src/components/VocabularyReview.tsx');
   assert.match(review, /nextReview\(localDate\(\), card\.repetitions, remembered\)/u);
   assert.match(review, /reviewWord\(db, card, remembered, schedule\.date, schedule\.repetitions\)/u);
 });
 
 test('vocabulary UI renders every translation, without expand controls, and flashcards use the same source', () => {
   const vocabulary = file('app/(tabs)/vocabulary.tsx');
-  const review = file('app/review.tsx');
+  const review = file('src/components/VocabularyReview.tsx');
   assert.match(vocabulary, /vocabularyLines\(word\)/u);
   assert.doesNotMatch(vocabulary, /expandedWord|uiView'|uiHide'|\.slice\(2\)/u);
   assert.match(vocabulary, /<FlatList/u);

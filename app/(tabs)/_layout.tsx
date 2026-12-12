@@ -1,5 +1,6 @@
 import { useTranslation } from '@/localization/useLanguage';
 import { Tabs } from 'expo-router';
+import { useMemo } from 'react';
 import { Pressable, View, useWindowDimensions, type PressableProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CalendarCheck, Gamepad2, Languages, Library, MoreHorizontal, PencilLine } from 'lucide-react-native';
@@ -13,7 +14,19 @@ export default function TabLayout() {
   const { width } = useWindowDimensions();
   // A form sheet (e.g. the task editor) uses the full height; the tab bar returns when it closes.
   const sheetOpen = useChrome(state => state.sheets > 0);
-  return <Tabs backBehavior="history" screenOptions={{ headerShown: false, tabBarActiveTintColor: palette.accent, tabBarInactiveTintColor: palette.muted, tabBarStyle: sheetOpen ? { display: 'none' } : { height: 60 + insets.bottom, paddingTop: 4, paddingBottom: insets.bottom, backgroundColor: palette.navigation, borderTopColor: palette.line, elevation: 0 }, tabBarLabelPosition: 'below-icon', tabBarLabelStyle: { fontSize: width <= 360 ? 9 : 10, fontWeight: '700', textAlign: 'center', lineHeight: 11 }, tabBarButton: (props) => <TabsButton {...props} /> }}>
+  const labelSize = width <= 360 ? 9 : 10;
+  const options = useMemo(() => ({
+    headerShown: false, lazy: true, sceneStyle: { backgroundColor: palette.background },
+    tabBarActiveTintColor: palette.accent, tabBarInactiveTintColor: palette.muted,
+    tabBarStyle: sheetOpen ? { display: 'none' as const } : {
+      height: 60 + insets.bottom, paddingTop: 4, paddingBottom: insets.bottom,
+      backgroundColor: palette.navigation, borderTopColor: palette.line, elevation: 0,
+    },
+    tabBarLabelPosition: 'below-icon' as const,
+    tabBarLabelStyle: { fontSize: labelSize, fontWeight: '700' as const, textAlign: 'center' as const, lineHeight: 11 },
+    tabBarButton: TabsButton,
+  }), [palette, insets.bottom, labelSize, sheetOpen]);
+  return <Tabs backBehavior="history" screenOptions={options}>
     <Tabs.Screen name="index" options={{ title: t('shelf'), tabBarIcon: ({ color, size, focused }) => <TabIcon size={size} focused={focused}><Library color={color} size={size} /></TabIcon> }} />
     <Tabs.Screen name="editor" options={{ title: t('editor'), tabBarIcon: ({ color, size, focused }) => <TabIcon size={size} focused={focused}><PencilLine color={color} size={size} /></TabIcon> }} />
     <Tabs.Screen name="journal" options={{ href: null }} />
