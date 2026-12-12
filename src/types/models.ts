@@ -1,3 +1,5 @@
+import type { NotebookCover } from '../utils/notebookCover.ts';
+
 export type ThemeId = 'classic' | 'halloween' | 'winter' | 'creative' | 'midnight' | 'warm';
 export type NotebookType = 'general' | 'journal' | 'vocabulary' | 'planner';
 export type BlockType = 'paragraph' | 'heading' | 'quote' | 'list' | 'checklist' | 'code' | 'image' | 'vocabulary_columns';
@@ -8,6 +10,7 @@ export interface Notebook {
   type: NotebookType;
   icon: string;
   themeId: ThemeId;
+  cover: NotebookCover;
   sortOrder: number;
   createdAt: string;
   updatedAt: string;

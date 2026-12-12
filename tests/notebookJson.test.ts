@@ -120,7 +120,7 @@ test('invalid JSON, versions, unexpected formatting and media traversal are reje
     error instanceof NotebookJsonError && error.reason === reason);
   assert.throws(() => parseNotebookJson('{"format":'), NotebookJsonError);
   assert.throws(() => parseNotebookJson(' '.repeat(MAX_NOTEBOOK_BYTES + 1)), /size/u);
-  expectBad({ ...fresh(), version: 2 }, 'version');
+  expectBad({ ...fresh(), version: 3 }, 'version');
   expectBad({ ...fresh(), images: [{ id: '../secret', mimeType: 'image/png', base64: png }] });
   expectBad({ ...fresh(), notebook: { ...fresh().notebook, id: '../../etc/passwd' } });
   expectBad({ ...fresh(), notebook: { ...fresh().notebook, icon: 'constructor' } });
@@ -137,6 +137,29 @@ test('invalid JSON, versions, unexpected formatting and media traversal are reje
   expectBad(raw, 'image');
   const pollution = sample.replace('"title": "Бағдарламалау • Programming"', '"__proto__": {}, "title": "Бағдарламалау • Programming"');
   assert.throws(() => parseNotebookJson(pollution), /notebook/u);
+});
+
+test('version 2 round-trips a custom cover while both versions preserve old notebook titles', async () => {
+  const raw = JSON.parse(sample);
+  const oldTitle = 'Қазақша, русский, english · '.repeat(11);
+  const cover = { color: 'peach', icon: 'target' };
+  const source = { ...raw, version: 2, notebook: { ...raw.notebook, title: oldTitle, cover } };
+  const parsed = parseNotebookJson(JSON.stringify(source));
+  assert.equal(parsed.version, 2);
+  assert.deepEqual(parsed.notebook.cover, cover);
+  assert.equal(parsed.notebook.title, oldTitle);
+  const { db, importDb } = database();
+  try {
+    const id = await insertImportedNotebook(importDb, parsed, new Map(), randomUUID);
+    const saved = db.prepare('SELECT title,theme_id,cover_color_id,cover_icon_id FROM notebooks WHERE id=?').get(id);
+    assert.deepEqual({ ...saved }, { title: oldTitle, theme_id: 'warm', cover_color_id: 'peach', cover_icon_id: 'target' });
+    const reExport = { ...parsed, notebook: { ...parsed.notebook, cover: { color: saved?.cover_color_id, icon: saved?.cover_icon_id } } };
+    assert.deepEqual(parseNotebookJson(JSON.stringify(reExport)).notebook.cover, cover);
+    const older = await insertImportedNotebook(importDb, parseNotebookJson(sample), new Map(), randomUUID);
+    assert.equal(db.prepare('SELECT cover_color_id FROM notebooks WHERE id=?').get(older)?.cover_color_id, 'brown');
+  } finally { db.close(); }
+  const invalid = validateNotebookJson({ ...source, notebook: { ...source.notebook, cover: { color: '#123456', icon: '../../bad.svg', image: 'file:///private' } } });
+  assert.deepEqual(invalid.notebook.cover, { color: 'brown', icon: 'dot' });
 });
 
 test('empty and large valid notebooks import, and a mid-import SQLite failure leaves existing rows intact', async () => {
@@ -161,9 +184,11 @@ test('empty and large valid notebooks import, and a mid-import SQLite failure le
 test('Shelf aligns the new-notebook cover with notebook covers and exposes transfer in the requested menus', () => {
   const shelf = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   const dialogs = readFileSync(new URL('../src/components/LumiModal.tsx', import.meta.url), 'utf8');
+  const cover = readFileSync(new URL('../src/components/NotebookCover.tsx', import.meta.url), 'utf8');
   assert.match(shelf, /shelf: \{[^}]*alignItems: 'flex-start'/u);
-  assert.match(shelf, /book: \{ \.\.\.coverSize/u);
-  assert.match(shelf, /addBook: \{ \.\.\.coverSize/u);
+  assert.match(cover, /width = bookshelfCoverSize\.width/u);
+  assert.match(cover, /height: bookshelfCoverSize\.height \* scale/u);
+  assert.match(shelf, /addBook: \{ \.\.\.bookshelfCoverSize/u);
   assert.match(shelf, /<View style=\{styles.bookWrap\}><TouchableOpacity[^>]+/u);
   assert.match(shelf, /visible=\{createOptions\}[\s\S]*notebookCreateChoice[\s\S]*notebookImportChoice/u);
   assert.match(shelf, /label: msg\('uiDeleteNotebook'\)[^\n]+\n\s*\{ label: translate\('notebookExportChoice'\)[^\n]+\n\s*\]\}/u);

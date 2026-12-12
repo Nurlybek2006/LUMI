@@ -20,11 +20,12 @@ interface Turn {
 type Props = {
   index: number; pageIds: readonly string[]; mode: PageAnimation; paper: string;
   renderPage: (index: number) => ReactNode; onSelect: (index: number) => void;
+  suspended?: boolean;
 };
 
 // The same controller owns arrows and completed swipes. Native code recognizes
 // the gesture; JS validates the intent once. Only frame interpolation runs on UI.
-export function BookPager({ index, pageIds, mode, paper, renderPage, onSelect }: Props) {
+export function BookPager({ index, pageIds, mode, paper, renderPage, onSelect, suspended = false }: Props) {
   useInterfaceLanguage(state => state.language);
   const { palette } = useAppAppearance();
   const gate = useMemo(() => new PageTurnGate(), []);
@@ -34,7 +35,7 @@ export function BookPager({ index, pageIds, mode, paper, renderPage, onSelect }:
   const [turn, setTurn] = useState<Turn | null>(null);
   const progress = useSharedValue(0);
   const snapshotTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pageKey = pageIds.join('\u001F');
+  const pageKey = useMemo(() => pageIds.join('\u001F'), [pageIds]);
   const invalidate = useCallback(() => {
     gate.cancel();
     if (snapshotTimer.current !== null) clearTimeout(snapshotTimer.current);
@@ -48,10 +49,10 @@ export function BookPager({ index, pageIds, mode, paper, renderPage, onSelect }:
     focused.current = true;
     return () => { focused.current = false; invalidate(); };
   }, [invalidate]));
-  useLayoutEffect(() => invalidate, [pageKey, index, mode, size.width, size.height, invalidate]);
+  useLayoutEffect(() => invalidate, [pageKey, index, mode, size.width, size.height, suspended, invalidate]);
 
   const requestTurn = useCallback((direction: TurnDirection, touchY: number) => {
-    if (!focused.current) return;
+    if (!focused.current || suspended) return;
     const next = gate.begin(index, direction, pageIds.length);
     if (!next) return;
     if (mode === 'none') { onSelect(next.target); return; }
@@ -77,11 +78,11 @@ export function BookPager({ index, pageIds, mode, paper, renderPage, onSelect }:
       if (__DEV__ && gate.owns(next.ticket)) console.warn('[LUMI reader] Бетті суретке түсіру мүмкін болмады.', error);
       finishCapture(null);
     });
-  }, [gate, index, mode, onSelect, pageIds.length, size.width]);
+  }, [gate, index, mode, onSelect, pageIds.length, size.width, suspended]);
 
   const commit = useCallback((ticket: number, target: number) => {
-    if (focused.current && gate.owns(ticket)) onSelect(target);
-  }, [gate, onSelect]);
+    if (focused.current && !suspended && gate.owns(ticket)) onSelect(target);
+  }, [gate, onSelect, suspended]);
 
   useEffect(() => {
     if (!turn) return;

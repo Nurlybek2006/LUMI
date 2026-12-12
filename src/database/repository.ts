@@ -8,16 +8,18 @@ import { matchesVocabularySearch } from '@/utils/vocabulary';
 import { defaultVocabularyLanguages, isValidVocabularyLanguageOrder, normalizeLegacyLanguageOrder, normalizeLegacyTranslationCodes } from '@/utils/vocabularyLanguages';
 import { queryVocabularyPage, type VocabularySelection, type VocabularySort } from './vocabularyQueries.ts';
 import { markVocabularyChanged } from './vocabularyRevision.ts';
+import { defaultNotebookCover, resolveNotebookCover, type NotebookCover } from '../utils/notebookCover.ts';
+import { insertNotebookMetadata, updateNotebookMetadata, validateNotebookTitle, type NotebookMetadataPatch } from './notebookMetadata.ts';
 
 const id = (): string => randomUUID();
 const now = (): string => new Date().toISOString();
 
-type NotebookRow = { id: string; title: string; type: NotebookType; icon: string; theme_id: Notebook['themeId']; sort_order: number; created_at: string; updated_at: string };
+type NotebookRow = { id: string; title: string; type: NotebookType; icon: string; theme_id: Notebook['themeId']; cover_color_id: string | null; cover_icon_id: string | null; sort_order: number; created_at: string; updated_at: string };
 type EntryRow = { id: string; notebook_id: string; entry_date: string; title: string; content: string; blocks_json: string; mood: string | null; tags_json: string; created_at: string; updated_at: string };
 type TaskRow = { reminder_id: string | null; id: string; notebook_id: string | null; task_date: string; title: string; priority: number; due_time: string | null; completed: number; sort_order: number; created_at: string };
 type WordRow = { id: string; source: string; translation: string; source_language: string; target_language: string; example: string; example_translation: string; notes: string; favorite: number; learned: number; repetitions: number; next_review: string; created_at: string; vocabulary_notebook_id?: string | null; vocabulary_tags_json?: string | null };
 
-const notebookModel = (r: NotebookRow): Notebook => ({ id: r.id, title: r.title, type: r.type, icon: r.icon, themeId: r.theme_id, sortOrder: r.sort_order, createdAt: r.created_at, updatedAt: r.updated_at });
+const notebookModel = (r: NotebookRow): Notebook => ({ id: r.id, title: r.title, type: r.type, icon: r.icon, themeId: r.theme_id, cover: resolveNotebookCover(r.theme_id, r.cover_color_id, r.cover_icon_id), sortOrder: r.sort_order, createdAt: r.created_at, updatedAt: r.updated_at });
 const entryModel = (r: EntryRow): Entry => ({ id: r.id, notebookId: r.notebook_id, date: r.entry_date, title: r.title, content: r.content, blocks: JSON.parse(r.blocks_json) as EntryBlock[], mood: r.mood, tags: JSON.parse(r.tags_json) as string[], createdAt: r.created_at, updatedAt: r.updated_at });
 const taskModel = (r: TaskRow): PlannerTask => ({ id: r.id, date: r.task_date, reminderId: r.reminder_id, title: r.title, priority: r.priority, dueTime: r.due_time, completed: Boolean(r.completed), sortOrder: r.sort_order, createdAt: r.created_at, ...(r.notebook_id ? { notebookId: r.notebook_id } : {}) });
 const wordModel = (r: WordRow): VocabularyWord => ({ id: r.id, source: r.source, translation: r.translation, sourceLanguage: r.source_language, targetLanguage: r.target_language, example: r.example, exampleTranslation: r.example_translation, notes: r.notes, favorite: Boolean(r.favorite), learned: Boolean(r.learned), repetitions: r.repetitions, nextReview: r.next_review, createdAt: r.created_at, ...(r.vocabulary_notebook_id ? { notebookId: r.vocabulary_notebook_id } : {}), ...(r.vocabulary_tags_json ? { tags: JSON.parse(r.vocabulary_tags_json) as string[] } : {}) });
@@ -25,19 +27,13 @@ const wordModel = (r: WordRow): VocabularyWord => ({ id: r.id, source: r.source,
 export async function listNotebooks(db: SQLite.SQLiteDatabase, type?: NotebookType): Promise<Notebook[]> {
   return (await db.getAllAsync<NotebookRow>(`SELECT * FROM notebooks ${type ? 'WHERE type=?' : ''} ORDER BY sort_order, created_at`, ...(type ? [type] : []))).map(notebookModel);
 }
-export async function createNotebook(db: SQLite.SQLiteDatabase, title: string, themeId = 'warm', type: NotebookType = 'general'): Promise<string> {
-  const timestamp = now(); const newId = id();
-  const order = await db.getFirstAsync<{ max: number | null }>('SELECT MAX(sort_order) AS max FROM notebooks');
-  await db.runAsync('INSERT INTO notebooks(id,title,icon,theme_id,sort_order,created_at,updated_at,type) VALUES(?,?,?,?,?,?,?,?)', newId, title.trim(), 'book-open', (themeId || 'warm'), (order?.max ?? -1) + 1, timestamp, timestamp, type);
+export async function createNotebook(db: SQLite.SQLiteDatabase, title: string, themeId = 'warm', type: NotebookType = 'general', cover: NotebookCover = defaultNotebookCover): Promise<string> {
+  const newId = id();
+  await insertNotebookMetadata(db, { id: newId, title: validateNotebookTitle(title), type, icon: 'book-open', themeId: themeId || 'warm', cover, timestamp: now() });
   return newId;
 }
-export async function updateNotebook(db: SQLite.SQLiteDatabase, notebookId: string, patch: { title?: string; themeId?: string }): Promise<void> {
-  const fields: string[] = []; const values: (string | number)[] = [];
-  if (patch.title !== undefined) { fields.push('title=?'); values.push(patch.title.trim()); }
-  if (patch.themeId !== undefined) { fields.push('theme_id=?'); values.push(patch.themeId); }
-  if (!fields.length) return;
-  fields.push('updated_at=?'); values.push(now(), notebookId);
-  await db.runAsync(`UPDATE notebooks SET ${fields.join(',')} WHERE id=?`, ...values);
+export async function updateNotebook(db: SQLite.SQLiteDatabase, notebookId: string, patch: NotebookMetadataPatch): Promise<void> {
+  await updateNotebookMetadata(db, notebookId, now(), patch);
 }
 export async function deleteNotebook(db: SQLite.SQLiteDatabase, notebookId: string): Promise<void> {
   await db.runAsync('DELETE FROM notebooks WHERE id=?', notebookId);
@@ -337,18 +333,11 @@ export async function reviewWord(db: SQLite.SQLiteDatabase, word: VocabularyWord
   });
   markVocabularyChanged();
 }
-export async function getNotebookItemCounts(db: SQLite.SQLiteDatabase): Promise<Record<string, number>> {
+export async function getNotebookPageCounts(db: SQLite.SQLiteDatabase, notebookId?: string): Promise<Record<string, number>> {
   const rows = await db.getAllAsync<{ id: string; count: number }>(`
-    WITH counts AS (
-      SELECT notebook_id, 'journal' AS kind, COUNT(*) AS amount FROM entries GROUP BY notebook_id
-      UNION ALL SELECT notebook_id, 'general', COUNT(*) FROM notebook_pages GROUP BY notebook_id
-      UNION ALL SELECT notebook_id, 'planner', COUNT(*) FROM tasks GROUP BY notebook_id
-      UNION ALL SELECT ve.notebook_id, 'vocabulary', COUNT(*) FROM vocabulary_words w
-        LEFT JOIN vocabulary_entries ve ON ve.id=w.id GROUP BY ve.notebook_id
-    )
-    SELECT n.id, COALESCE(c.amount,0) + CASE WHEN n.type='vocabulary' THEN
-      COALESCE((SELECT amount FROM counts WHERE notebook_id IS NULL AND kind='vocabulary'),0) ELSE 0 END AS count
-    FROM notebooks n LEFT JOIN counts c ON c.notebook_id=n.id AND c.kind=n.type`);
+    SELECT n.id, (SELECT COUNT(*) FROM notebook_pages p WHERE p.notebook_id=n.id) +
+      CASE WHEN n.type='journal' THEN (SELECT COUNT(*) FROM entries e WHERE e.notebook_id=n.id) ELSE 0 END AS count
+    FROM notebooks n ${notebookId ? 'WHERE n.id=?' : ''}`, ...(notebookId ? [notebookId] : []));
   return Object.fromEntries(rows.map(({ id, count }) => [id, count]));
 }
 

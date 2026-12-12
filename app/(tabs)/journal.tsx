@@ -7,7 +7,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import * as ImagePicker from 'expo-image-picker';
 import { ArrowLeft, ArrowRight, Bold, CalendarDays, CheckSquare, Code2, Heading2, ImagePlus, Italic, List, Quote, Save, Trash2 } from 'lucide-react-native';
 import { AppScreen, PrimaryButton, TextField, useAppAppearance, usePaletteStyles, useNotebookTheme } from '@/components/ui';
-import { createNotebook, deleteEntry, getEntry, listNotebooks, saveEntry } from '@/database/repository';
+import { deleteEntry, getEntry, listNotebooks, saveEntry } from '@/database/repository';
 import { LumiConfirmDialog } from '@/components/LumiModal';
 import { isLocalDateKey } from '@/utils/calendar';
 import { SaveQueue } from '@/services/autosave';
@@ -40,8 +40,6 @@ function JournalEditor({ initialDate, requestedNotebookId }: { initialDate: stri
   const db = useSQLiteContext();
   const [date, setDate] = useState(initialDate);
   const [notebookId, setNotebookId] = useState('');
-  const [journalName, setJournalName] = useState('');
-  const creatingJournal = useRef(false);
   const [themeId, setThemeId] = useState<ThemeId>('classic');
   const [blocks, setBlocks] = useState<EntryBlock[]>([{ id: randomUUID(), type: 'paragraph', text: '' }]);
   const [title, setTitle] = useState('');
@@ -157,16 +155,7 @@ function JournalEditor({ initialDate, requestedNotebookId }: { initialDate: stri
   const calendarButton = <TouchableOpacity accessibilityRole="button" accessibilityLabel={msg('uiOpenCalendar')} style={styles.iconButton} onPress={() => router.push({ pathname: '/calendar', params: { date } })}><CalendarDays size={19} color={palette.ink} /></TouchableOpacity>;
   if (!loaded) return <AppScreen title={t('journal')} subtitle={t('loading')} />;
   if (!notebookId) return <AppScreen right={calendarButton} title={t('journal')} subtitle={requestedNotebookId ? msg('uiJournalNotFound') : msg('uiCreateAJournalToAddEntries')}>
-    <TextField label={msg('uiJournalName')} value={journalName} onChangeText={setJournalName} />
-    <PrimaryButton title={msg('uiCreateJournal')} disabled={!journalName.trim()} onPress={async () => {
-      if (creatingJournal.current) return;
-      creatingJournal.current = true;
-      try {
-        const id = await createNotebook(db, journalName, themeId, 'journal');
-        router.setParams({ notebookId: id });
-      } catch (error) { Alert.alert(msg('uiCouldNotCreateJournal'), error instanceof Error ? error.message : msg('uiPleaseTryAgain')); }
-      finally { creatingJournal.current = false; }
-    }} />
+    <PrimaryButton title={msg('uiCreateJournal')} onPress={() => router.push({ pathname: '/notebook-cover', params: { type: 'journal', from: 'journal' } })} />
   </AppScreen>;
   return <AppScreen title={t('journal')} subtitle={saveState} themeId={themeId} right={calendarButton} scroll={false} contentStyle={{ paddingHorizontal: 15, paddingBottom: 0 }}>
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={8}>

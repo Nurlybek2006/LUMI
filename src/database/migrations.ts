@@ -1,6 +1,7 @@
 import type * as SQLite from 'expo-sqlite';
 import { normalizeStoredVocabulary } from './vocabularyLanguages.ts';
 import { defaultVocabularyLanguages } from '../utils/vocabularyLanguages.ts';
+import { migrateNotebookCovers } from '../utils/notebookCover.ts';
 
 export const migrations: { version: number; sql: string }[] = [
   { version: 1, sql: `
@@ -157,7 +158,8 @@ export const migrations: { version: number; sql: string }[] = [
     CREATE INDEX idx_words_learning ON vocabulary_words(learned,next_review);
     CREATE INDEX idx_vocabulary_entries_notebook ON vocabulary_entries(notebook_id,id);
     CREATE INDEX idx_tasks_scheduled ON tasks(reminder_id) WHERE reminder_id IS NOT NULL AND completed=0;
-  ` }
+  ` },
+  { version: 11, sql: migrateNotebookCovers },
 ];
 
 const defaultNotebooks = [

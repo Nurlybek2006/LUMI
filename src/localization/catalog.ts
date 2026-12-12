@@ -5,6 +5,7 @@ import { ru } from './ru.ts';
 import { en } from './en.ts';
 import { gamesLabels, gamesTabLabels } from './gamesLabels.ts';
 import { gameHubKeys, gameHubLabels, type GameHubKey } from './gameHubLabels.ts';
+import { coverMessageKeys, coverMessages, type CoverMessageKey } from './notebookCoverLabels.ts';
 
 export const languages = { kk:'Қазақша', ru:'Русский', en:'English', uz:'O‘zbekcha', ky:'Кыргызча', uk:'Українська', az:'Azərbaycanca', tg:'Тоҷикӣ', be:'Беларуская', hy:'Հայերեն', ka:'ქართული', tk:'Türkmençe', fr:'Français', es:'Español', pt:'Português', de:'Deutsch', tr:'Türkçe', 'zh-Hans':'简体中文' } as const;
 export type Language = keyof typeof languages;
@@ -124,7 +125,7 @@ const labels = {
   nextMonth: ["Келесі ай","Следующий месяц","Next month"],
   contentActivity: ["Жазба, жоспар және сөздік белсенділігі","Записи, задачи и повторение слов","Entries, tasks and word reviews"],
 } as const;
-export type MessageKey = keyof typeof kk | keyof typeof labels | GameHubKey;
+export type MessageKey = keyof typeof kk | keyof typeof labels | GameHubKey | CoverMessageKey;
 // Languages with partial coverage use English for missing interface messages.
 const navigationKeys = ['shelf','editor','planner','vocabulary','more','settings','language','calendar','save','cancel'] as const;
 const navigation: Partial<Record<Language,readonly [string,string,string,string,string,string,string,string,string,string]>> = {
@@ -146,6 +147,8 @@ const navigation: Partial<Record<Language,readonly [string,string,string,string,
 };
 const base = { kk, ru, en };
 export function translate(language:Language, key:MessageKey):string {
+  const coverLabel = coverMessageKeys.indexOf(key as CoverMessageKey);
+  if (coverLabel >= 0) return coverMessages[language][coverLabel]!;
   const gameLabel = gameHubKeys.indexOf(key as GameHubKey);
   if (gameLabel >= 0) return gameHubLabels[language][gameLabel]!;
   if (key === 'games' && language !== 'kk' && language !== 'ru' && language !== 'en') return gamesTabLabels[language];

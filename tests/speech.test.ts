@@ -188,7 +188,7 @@ test('a long page reads sequentially and stops cleanly between chunks and on pag
   assert.equal(playback.buttonState(owner, 'page-2', 'en'), 'idle');
   assert.deepEqual(issues, []);
   const notebook = file('app/notebook/[id].tsx');
-  assert.match(notebook, /selectJournalPage[\s\S]*?speech\.stop\(speechOwner\);\s+setPageIndex\(target\)/u);
+  assert.match(notebook, /selectJournalPage[\s\S]*?speech\.stop\(speechOwner\);[\s\S]*?setPageIndex\(target\)/u);
   assert.match(notebook, /setIndex = useCallback[\s\S]*?speech\.stop\(speechOwner\);[\s\S]*?setBookmark\(location\)/u);
 });
 

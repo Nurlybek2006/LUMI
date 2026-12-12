@@ -2,6 +2,8 @@ import type { EntryBlock } from '../types/models.ts';
 import { notebookPlainText, type NotebookJson, type PortablePage } from '../services/notebookJson.ts';
 import { normalizeLegacyLanguageOrder, normalizeLegacyTranslationCodes } from '../utils/vocabularyLanguages.ts';
 import { markVocabularyChanged } from './vocabularyRevision.ts';
+import { resolveNotebookCover } from '../utils/notebookCover.ts';
+import { insertNotebookMetadata } from './notebookMetadata.ts';
 
 type Value = string | number | null;
 interface ImportConnection {
@@ -15,6 +17,7 @@ export async function insertImportedNotebook(
   db: ImportDatabase, document: NotebookJson, images: ReadonlyMap<string, string>, uuid: () => string,
 ): Promise<string> {
   const book = document.notebook;
+  const cover = resolveNotebookCover(book.themeId, book.cover?.color, book.cover?.icon);
   const notebookId = uuid();
   const now = new Date().toISOString();
   const mimeByPath = new Map(document.images.map(image => [images.get(image.id), image.mimeType]));
@@ -27,10 +30,7 @@ export async function insertImportedNotebook(
   }
 
   await db.withExclusiveTransactionAsync(async txn => {
-    await txn.runAsync(
-      'INSERT INTO notebooks(id,title,type,icon,theme_id,sort_order,created_at,updated_at) SELECT ?,?,?,?,?,COALESCE(MAX(sort_order),-1)+1,?,? FROM notebooks',
-      notebookId, book.title, book.type, book.icon, book.themeId, now, now,
-    );
+    await insertNotebookMetadata(txn, { ...book, cover, id: notebookId, timestamp: now });
     for (const [order, page] of book.pages.entries()) {
       const pageId = uuid();
       const blocks = blocksFor(page);

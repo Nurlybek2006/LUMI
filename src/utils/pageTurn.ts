@@ -11,6 +11,17 @@ export function clampPageIndex(index: number, pageCount: number): number {
   return Math.max(0, Math.min(Math.max(0, Math.floor(pageCount) - 1), Math.floor(index)));
 }
 
+export function parsePageIndex(input: string, pageCount: number): number | null {
+  const digits = input.trim().replace(/[\u0660-\u0669\u06F0-\u06F9\u0966-\u096F\uFF10-\uFF19]/gu, digit => {
+    const code = digit.charCodeAt(0);
+    const zero = code >= 0xFF10 ? 0xFF10 : code >= 0x0966 ? 0x0966 : code >= 0x06F0 ? 0x06F0 : 0x0660;
+    return String(code - zero);
+  });
+  if (!/^[0-9]+$/u.test(digits)) return null;
+  const number = Number(digits);
+  return Number.isSafeInteger(number) && number >= 1 && number <= pageCount ? number - 1 : null;
+}
+
 export function resolvePageIndex(saved: string | null, pages: readonly { entryId: string; segment: number; date: string }[], requestedDate?: string): number {
   let candidate = 0;
   if (saved) {

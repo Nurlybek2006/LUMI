@@ -2,6 +2,7 @@ import { toByteArray } from 'base64-js';
 import type { EntryBlock, NotebookPage, NotebookType, ThemeId } from '../types/models.ts';
 import { isLocalDateKey } from '../utils/calendar.ts';
 import { parseTime } from '../utils/taskTime.ts';
+import { resolveNotebookCover, type NotebookCover } from '../utils/notebookCover.ts';
 
 export const MAX_NOTEBOOK_BYTES = 16 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
@@ -37,9 +38,9 @@ export const imageExtensions = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image
 export type ImageMime = keyof typeof imageExtensions;
 export type PortableImage = { id: string; mimeType: ImageMime; base64: string };
 export type NotebookJson = {
-  format: 'lumi-notebook'; version: 1; exportedAt: string;
+  format: 'lumi-notebook'; version: 1 | 2; exportedAt: string;
   notebook: {
-    title: string; type: NotebookType; themeId: ThemeId; icon: string;
+    title: string; type: NotebookType; themeId: ThemeId; icon: string; cover?: NotebookCover;
     pages: PortablePage[]; journalEntries: PortableEntry[]; tasks: PortableTask[];
     vocabulary: { languages: string[]; words: PortableWord[] };
   };
@@ -189,11 +190,11 @@ function block(value: unknown, field: string): PortableBlock {
 export function validateNotebookJson(value: unknown): NotebookJson {
   const root = record(value, ['format', 'version', 'exportedAt', 'notebook', 'images'], 'root');
   if (root.format !== 'lumi-notebook') invalid('format');
-  if (root.version !== 1) throw new NotebookJsonError('version');
+  if (root.version !== 1 && root.version !== 2) throw new NotebookJsonError('version');
   const exportedAt = timestamp(root.exportedAt, 'exportedAt');
-  const n = record(root.notebook, ['id', 'title', 'type', 'icon', 'themeId', 'pages', 'journalEntries', 'tasks', 'vocabulary'], 'notebook');
+  const n = record(root.notebook, ['id', 'title', 'type', 'icon', 'themeId', 'cover', 'pages', 'journalEntries', 'tasks', 'vocabulary'], 'notebook');
   optionalId(n.id, 'notebook.id');
-  const title = string(n.title, 256, 'notebook.title');
+  const title = string(n.title, MAX_NOTEBOOK_BYTES, 'notebook.title');
   if (!title.trim()) invalid('notebook.title');
   const type = n.type as NotebookType;
   const themeId = n.themeId as ThemeId;
@@ -201,6 +202,8 @@ export function validateNotebookJson(value: unknown): NotebookJson {
   if (!themeIds.has(themeId)) invalid('notebook.themeId');
   const icon = n.icon === undefined ? 'book-open' : identity(n.icon, 'notebook.icon');
   if (Object.hasOwn(Object.prototype, icon)) invalid('notebook.icon');
+  const rawCover = n.cover && typeof n.cover === 'object' && !Array.isArray(n.cover) ? n.cover as Record<string, unknown> : {};
+  const cover = resolveNotebookCover(themeId, rawCover.color, rawCover.icon);
 
   let blockCount = 0;
   const usedImages = new Set<string>();
@@ -272,7 +275,7 @@ export function validateNotebookJson(value: unknown): NotebookJson {
     return image;
   });
   if (imageIds.size !== usedImages.size) throw new NotebookJsonError('image', 'images');
-  return { format: 'lumi-notebook', version: 1, exportedAt, notebook: { title, type, themeId, icon, pages, journalEntries, tasks, vocabulary: { languages, words } }, images };
+  return { format: 'lumi-notebook', version: root.version, exportedAt, notebook: { title, type, themeId, icon, ...(root.version === 2 || n.cover !== undefined ? { cover } : {}), pages, journalEntries, tasks, vocabulary: { languages, words } }, images };
 }
 
 export function parseNotebookJson(text: string): NotebookJson {

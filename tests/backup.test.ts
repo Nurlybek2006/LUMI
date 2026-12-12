@@ -39,6 +39,29 @@ function backupDb(db: DatabaseSync): BackupDatabase {
   };
 }
 
+test('backup restoration keeps notebook covers, long titles, page IDs and reading positions', async () => {
+  const db = createDatabase();
+  try {
+    const data = backupData();
+    const title = 'Маңызды мұрағаттың ұзын атауы';
+    const book = data.tables.notebooks[0]!;
+    Object.assign(book, { title, cover_color_id: 'silver', cover_icon_id: 'none' });
+    const page = { id: 'saved-page', notebook_id: book.id, title: 'Page', content: 'Saved', blocks_json: '[]',
+      sort_order: 0, created_at: timestamp, updated_at: timestamp };
+    const bookmark = JSON.stringify({ pageId: page.id, index: 0 });
+    data.tables.notebook_pages = [page];
+    data.tables.app_settings.push({ key: `reading:${book.id}`, value: bookmark });
+    await replaceBackupTables(backupDb(db), data);
+    const read = () => ({ ...db.prepare('SELECT title,cover_color_id,cover_icon_id FROM notebooks').get() });
+    assert.deepEqual(read(), { title, cover_color_id: 'silver', cover_icon_id: 'none' });
+    assert.equal(db.prepare('SELECT id FROM notebook_pages').get()?.id, page.id);
+    assert.equal(db.prepare("SELECT value FROM app_settings WHERE key='reading:restored-book'").get()?.value, bookmark);
+    Object.assign(book, { cover_color_id: '#abcdef', cover_icon_id: '../not-an-icon' });
+    await replaceBackupTables(backupDb(db), data);
+    assert.deepEqual(read(), { title, cover_color_id: 'brown', cover_icon_id: 'dot' });
+  } finally { db.close(); }
+});
+
 test('backup table validation rejects broken relationships and restoration replaces data atomically', async () => {
   const db = createDatabase();
   try {

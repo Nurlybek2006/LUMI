@@ -120,7 +120,7 @@ test('shared pager is the active reader path and owns cancellation, mode changes
   assert.match(pager, /accessibilityLabel=\{step < 0 \? msg\('uiPreviousPage'\) : msg\('uiNextPage'\)\}/u);
   assert.match(pager, /activeOffsetX\(\[-22, 22\]\)\.failOffsetY\(\[-13, 13\]\)/u);
   assert.match(pager, /if \(resolved \|\| !gate\.owns\(next\.ticket\)\) \{ image\?\.dispose\(\)/u);
-  assert.match(reader, /resolvePageIndex\(rememberedPage/u);
+  assert.match(reader, /resolvePageIndex\(current\?\.location \?\? rememberedPage/u);
 });
 
 test('pager keeps JavaScript navigation off the UI runtime and schedules only completion on RN', () => {

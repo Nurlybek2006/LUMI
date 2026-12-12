@@ -45,8 +45,8 @@ export async function readNotebookForExport(db: SQLiteDatabase, notebookId: stri
     )).map(row => row.language_code);
     const words = (await listWords(txn, '', 'due', notebookId, false)).map(packWord);
     snapshot = {
-      format: 'lumi-notebook', version: 1, exportedAt: new Date().toISOString(),
-      notebook: { title: book.title, type: book.type, themeId: book.themeId, icon: book.icon, pages, journalEntries, tasks, vocabulary: { languages, words } },
+      format: 'lumi-notebook', version: 2, exportedAt: new Date().toISOString(),
+      notebook: { title: book.title, type: book.type, themeId: book.themeId, icon: book.icon, cover: book.cover, pages, journalEntries, tasks, vocabulary: { languages, words } },
       images: [],
     };
   });

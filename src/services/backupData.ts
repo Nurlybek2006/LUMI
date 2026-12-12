@@ -1,12 +1,13 @@
 import { normalizeStoredVocabulary } from '../database/vocabularyLanguages.ts';
 import { markVocabularyChanged } from '../database/vocabularyRevision.ts';
+import { resolveNotebookCover } from '../utils/notebookCover.ts';
 
 export const backupTableNames = ['notebooks', 'entries', 'entry_blocks', 'media_assets', 'notebook_pages', 'notebook_page_media', 'tasks', 'vocabulary_words', 'vocabulary_entries', 'vocabulary_translations', 'vocabulary_notebook_languages', 'vocabulary_reviews', 'app_settings', 'activity_events'] as const;
 export type BackupTableName = (typeof backupTableNames)[number];
 export type BackupData = { schemaVersion: 2; tables: Record<BackupTableName, Record<string, unknown>[]> };
 
 const allowedColumns: Record<BackupTableName, string[]> = {
-  notebooks: ['id', 'title', 'type', 'icon', 'theme_id', 'sort_order', 'created_at', 'updated_at'],
+  notebooks: ['id', 'title', 'type', 'icon', 'theme_id', 'sort_order', 'created_at', 'updated_at', 'cover_color_id', 'cover_icon_id'],
   entries: ['id', 'notebook_id', 'entry_date', 'title', 'content', 'blocks_json', 'mood', 'tags_json', 'created_at', 'updated_at'],
   entry_blocks: ['id', 'entry_id', 'block_order', 'block_type', 'payload_json'],
   media_assets: ['id', 'entry_id', 'relative_path', 'mime_type', 'created_at'],
@@ -38,6 +39,9 @@ export function normalizeBackupData(value: unknown): BackupData | null {
   const tables = Object.fromEntries(backupTableNames.map((name) => [name, array(source[name])])) as BackupData['tables'];
   for (const notebook of tables.notebooks) {
     if (typeof notebook.type !== 'string') notebook.type = notebook.id === 'diary' ? 'journal' : notebook.id === 'plans' ? 'planner' : notebook.id === 'vocabulary' ? 'vocabulary' : 'general';
+    const cover = resolveNotebookCover(notebook.theme_id, notebook.cover_color_id, notebook.cover_icon_id);
+    notebook.cover_color_id = cover.color;
+    notebook.cover_icon_id = cover.icon;
   }
   for (const task of tables.tasks) {
     if (!Object.hasOwn(task,'notebook_id')) task.notebook_id = null;
