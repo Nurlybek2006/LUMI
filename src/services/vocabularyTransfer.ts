@@ -6,6 +6,7 @@ import * as Sharing from 'expo-sharing';
 import type { VocabularyWord } from '@/types/models';
 import { saveMultilingualWord } from '@/database/repository';
 import { withExternalActivity } from '@/services/externalActivity';
+import { normalizeLegacyTranslationCodes } from '@/utils/vocabularyLanguages';
 
 type TransferDocument = { format: 'lumi-vocabulary'; version: 1; exportedAt: string; words: VocabularyWord[] };
 
@@ -63,7 +64,7 @@ export async function importVocabulary(db: SQLite.SQLiteDatabase): Promise<numbe
       { languageCode: word.targetLanguage || 'kk', value: word.translation }
     ];
     await saveMultilingualWord(db, {
-      id: word.id, ...(notebook ? { notebookId: notebook.id } : {}), translations,
+      id: word.id, ...(notebook ? { notebookId: notebook.id } : {}), translations: normalizeLegacyTranslationCodes(translations),
       example: word.example, exampleTranslation: word.exampleTranslation, notes: word.notes,
       ...(word.tags ? { tags: word.tags } : {}), favorite: word.favorite, learned: word.learned,
       repetitions: word.repetitions, nextReview: word.nextReview, createdAt: word.createdAt

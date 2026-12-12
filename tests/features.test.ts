@@ -235,9 +235,9 @@ test('usage SQLite: migration is additive, daily rows accumulate without duplica
     assert.equal((await readUsage(adapter, '2026-12-10', '2026-12-10'))['2026-12-10'], 86_400_000);
     assert.throws(() => db.prepare('INSERT INTO app_usage_daily(usage_date,foreground_ms,updated_at) VALUES(?,?,?)').run('2026-12-11', -1, 'x'));
     assert.equal(db.prepare('SELECT title FROM notebooks WHERE id=?').get('keep')?.title, 'Kept');
-    assert.equal(migrations.at(-1)?.version, 8);
-    assert.match(migrations.at(-1)?.sql ?? '', /CREATE TABLE IF NOT EXISTS app_usage_daily/u);
-    assert.doesNotMatch(migrations.at(-1)?.sql ?? '', /DROP|DELETE|ALTER/u);
+    const usageMigration = migrations.find((migration) => migration.version === 8)?.sql ?? '';
+    assert.match(usageMigration, /CREATE TABLE IF NOT EXISTS app_usage_daily/u);
+    assert.doesNotMatch(usageMigration, /DROP|DELETE|ALTER/u);
   } finally { db.close(); }
 });
 

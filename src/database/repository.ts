@@ -5,6 +5,7 @@ import { localDate, longestStreak, wordCount, writingStreak } from '@/utils/core
 import { resolveNotebookPageId } from '@/services/pageAutosave';
 import type { Entry, EntryBlock, Notebook, NotebookPage, NotebookType, PlannerTask, VocabularyWord } from '@/types/models';
 import { matchesVocabularySearch } from '@/utils/vocabulary';
+import { defaultVocabularyLanguages, isValidVocabularyLanguageOrder, normalizeLegacyLanguageOrder, normalizeLegacyTranslationCodes } from '@/utils/vocabularyLanguages';
 
 const id = (): string => randomUUID();
 const now = (): string => new Date().toISOString();
@@ -214,10 +215,10 @@ export async function saveWord(db: SQLite.SQLiteDatabase, input: Partial<Vocabul
 export type MultilingualWordInput = { id?: string; notebookId?: string; translations: { id?: string; languageCode: string; value: string }[]; example?: string; exampleTranslation?: string; notes?: string; tags?: string[]; favorite?: boolean; learned?: boolean; repetitions?: number; nextReview?: string; createdAt?: string };
 type PreparedWord = { input: MultilingualWordInput; clean: { id?: string; languageCode: string; value: string }[]; wordId: string };
 function prepareMultilingualWord(input: MultilingualWordInput): PreparedWord {
-  const clean = input.translations.map((item) => ({ ...(item.id ? { id: item.id } : {}), languageCode: item.languageCode.trim().normalize('NFKC').toLowerCase(), value: item.value.trim() })).filter((item) => item.languageCode && item.value);
-  if (clean.length < 2) throw new Error(msg('twoWords'));
-  if (new Set(clean.map((item) => item.languageCode)).size !== clean.length) throw new Error(msg('duplicateLanguage'));
-  return { input, clean, wordId: input.id ?? id() };
+  const rows = input.translations.map((item) => ({ ...item, value: item.value.trim() })).filter((item) => item.value);
+  if (rows.length < 2) throw new Error(msg('twoWords'));
+  if (new Set(rows.map((item) => item.languageCode)).size !== rows.length) throw new Error(msg('duplicateLanguage'));
+  return { input, clean: normalizeLegacyTranslationCodes(rows), wordId: input.id ?? id() };
 }
 /** Writes one validated entry; callers own the transaction. */
 async function writeMultilingualWord(db: SQLite.SQLiteDatabase, { input, clean, wordId }: PreparedWord): Promise<void> {
@@ -268,17 +269,24 @@ export async function listVocabularyLanguages(db: SQLite.SQLiteDatabase, noteboo
   const configured = await db.getAllAsync<{ language_code: string }>('SELECT language_code FROM vocabulary_notebook_languages WHERE notebook_id=? ORDER BY display_order,language_code', notebookId);
   if (configured.length) return configured.map((row) => row.language_code);
   const legacy = await db.getAllAsync<{ language_code: string }>('SELECT DISTINCT language_code FROM vocabulary_translations WHERE entry_id IN (SELECT id FROM vocabulary_entries WHERE notebook_id IS NULL) ORDER BY language_code');
-  return legacy.length ? legacy.map((row) => row.language_code) : ['kk', 'ru', 'en'];
+  return legacy.length ? normalizeLegacyLanguageOrder(legacy.map((row) => row.language_code)) : [...defaultVocabularyLanguages];
 }
-export async function saveVocabularyLanguages(db: SQLite.SQLiteDatabase, notebookId: string, languages: string[]): Promise<void> {
-  const values = [...new Set(languages.map((language) => language.trim().toLowerCase()).filter((language) => /^[a-z]{2,3}([_-][a-z0-9]{2,8})?$/u.test(language)))];
-  if (values.length < 2) throw new Error(msg('dictionaryLanguages'));
-  await db.withTransactionAsync(async () => {
-    await db.runAsync('DELETE FROM vocabulary_notebook_languages WHERE notebook_id=?', notebookId);
-    for (let index = 0; index < values.length; index += 1) await db.runAsync('INSERT INTO vocabulary_notebook_languages(notebook_id,language_code,display_order) VALUES(?,?,?)', notebookId, values[index]!, index);
+export async function saveVocabularyLanguages(db: SQLite.SQLiteDatabase, notebookId: string, languages: readonly string[]): Promise<void> {
+  if (!isValidVocabularyLanguageOrder(languages)) throw new Error(msg('languagePickerOrderInvalid'));
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    await txn.runAsync('DELETE FROM vocabulary_notebook_languages WHERE notebook_id=?', notebookId);
+    for (const [index, code] of languages.entries()) {
+      await txn.runAsync('INSERT INTO vocabulary_notebook_languages(notebook_id,language_code,display_order) VALUES(?,?,?)', notebookId, code, index);
+    }
   });
 }
 export async function deleteWord(db: SQLite.SQLiteDatabase, wordId: string): Promise<void> { await db.withTransactionAsync(async () => { await db.runAsync('DELETE FROM vocabulary_entries WHERE id=?', wordId); await db.runAsync('DELETE FROM vocabulary_words WHERE id=?', wordId); }); }
+export async function setWordFavorite(db: SQLite.SQLiteDatabase, wordId: string, favorite: boolean): Promise<void> {
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    await txn.runAsync('UPDATE vocabulary_words SET favorite=? WHERE id=?', Number(favorite), wordId);
+    await txn.runAsync('UPDATE vocabulary_entries SET favorite=?,updated_at=? WHERE id=?', Number(favorite), now(), wordId);
+  });
+}
 export async function setWordLearningStatus(db: SQLite.SQLiteDatabase, wordId: string, learned: boolean): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.runAsync('UPDATE vocabulary_words SET learned=?,repetitions=CASE WHEN ?=1 THEN repetitions ELSE 0 END,next_review=CASE WHEN ?=1 THEN next_review ELSE ? END WHERE id=?', learned ? 1 : 0, learned ? 1 : 0, learned ? 1 : 0, localDate(), wordId);

@@ -7,6 +7,11 @@ module.exports = ({ config }) => {
   const isEasBuild = process.env.EAS_BUILD || process.env.EAS_BUILD_PROFILE;
   const variant = process.env.APP_VARIANT || (isEasBuild ? 'production' : 'development');
   const isDevelopment = variant === 'development';
+  const permissions = [
+    ...(config.android?.permissions || []),
+    'android.permission.RECORD_AUDIO',
+    ...(isDevelopment ? ['android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE'] : []),
+  ];
   return {
     ...config,
     scheme: isDevelopment ? 'lumi-dev' : 'lumi',
@@ -14,9 +19,7 @@ module.exports = ({ config }) => {
     android: {
       ...config.android,
       package: isDevelopment ? 'app.lumi.journal.dev' : 'app.lumi.journal',
-      permissions: isDevelopment
-        ? ['android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE']
-        : config.android?.permissions,
+      permissions: [...new Set(permissions)],
       blockedPermissions: isDevelopment ? [] : releaseBlockedPermissions
     }
   };

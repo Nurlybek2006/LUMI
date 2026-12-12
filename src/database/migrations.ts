@@ -1,4 +1,6 @@
 import type * as SQLite from 'expo-sqlite';
+import { normalizeStoredVocabulary } from './vocabularyLanguages.ts';
+import { defaultVocabularyLanguages } from '../utils/vocabularyLanguages.ts';
 
 export const migrations: { version: number; sql: string }[] = [
   { version: 1, sql: `
@@ -137,6 +139,16 @@ export const migrations: { version: number; sql: string }[] = [
       foreground_ms INTEGER NOT NULL DEFAULT 0 CHECK(foreground_ms >= 0),
       updated_at TEXT NOT NULL
     ) WITHOUT ROWID;
+  ` },
+  { version: 9, sql: `
+    CREATE TABLE voice_vocabulary_results (
+      id TEXT PRIMARY KEY NOT NULL,
+      completed_at TEXT NOT NULL,
+      answer_language TEXT NOT NULL CHECK(answer_language IN ('ru','en')),
+      total_questions INTEGER NOT NULL CHECK(total_questions > 0),
+      correct_answers INTEGER NOT NULL CHECK(correct_answers BETWEEN 0 AND total_questions),
+      accuracy REAL NOT NULL CHECK(accuracy BETWEEN 0 AND 100)
+    );
   ` }
 ];
 
@@ -154,6 +166,7 @@ export async function migrateDatabase(db: SQLite.SQLiteDatabase): Promise<void> 
     if (migration.version <= current) continue;
     await db.withTransactionAsync(async () => {
       await db.execAsync(migration.sql);
+      if (migration.version === 9) await normalizeStoredVocabulary(db);
       await db.execAsync(`PRAGMA user_version = ${migration.version}`);
     });
   }
@@ -176,7 +189,7 @@ export async function migrateDatabase(db: SQLite.SQLiteDatabase): Promise<void> 
     await db.runAsync("UPDATE vocabulary_entries SET notebook_id='vocabulary' WHERE notebook_id IS NULL");
     const languageCount = await db.getFirstAsync<{ count: number }>("SELECT COUNT(*) AS count FROM vocabulary_notebook_languages WHERE notebook_id='vocabulary'");
     if ((languageCount?.count ?? 0) === 0) {
-      for (const [index, language] of ['kk', 'ru', 'en'].entries()) await db.runAsync('INSERT OR IGNORE INTO vocabulary_notebook_languages(notebook_id,language_code,display_order) VALUES(?,?,?)', 'vocabulary', language, index);
+      for (const [index, language] of defaultVocabularyLanguages.entries()) await db.runAsync('INSERT OR IGNORE INTO vocabulary_notebook_languages(notebook_id,language_code,display_order) VALUES(?,?,?)', 'vocabulary', language, index);
     }
   }
   try {

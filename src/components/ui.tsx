@@ -59,7 +59,7 @@ export const ThemedView = forwardRef<ComponentRef<typeof View>, ViewProps>(funct
 
 export function AppScreen({ children, title, titleLines, subtitle, themeId, scroll = true, right, contentStyle }: PropsWithChildren<{ title?: string; titleLines?: number; subtitle?: string; themeId?: ThemeId; scroll?: boolean; right?: ReactNode; contentStyle?: ViewStyle }>) {
   const t = useTranslation();
-  const router = useRouter(); const segments = useSegments() as string[]; const theme = useNotebookTheme(themeId ?? 'warm'); const isTopTab = segments[0] === '(tabs)' && ['', 'index', 'editor', 'planner', 'vocabulary', 'more'].includes(segments[1] ?? ''); const canShowBack = useCanGoBack() && !isTopTab;
+  const router = useRouter(); const segments = useSegments() as string[]; const theme = useNotebookTheme(themeId ?? 'warm'); const isTopTab = segments[0] === '(tabs)' && ['', 'index', 'editor', 'planner', 'vocabulary', 'games', 'more'].includes(segments[1] ?? ''); const canShowBack = useCanGoBack() && !isTopTab;
   const body = <View style={[styles.content, contentStyle]}>{children}</View>;
   const appearance = useAppAppearance(); const pageColor = themeId ? theme.page : appearance.palette.background; const inkColor = themeId ? theme.ink : appearance.palette.ink; const mutedColor = themeId ? theme.muted : appearance.palette.muted;
   return <SafeAreaView style={[styles.safe, { backgroundColor: appearance.palette.background }]} edges={segments[0] === '(tabs)' ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']}>

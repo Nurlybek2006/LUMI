@@ -1,11 +1,15 @@
 import { format, currentMessage as msg } from '../localization/useLanguage.ts';
+import { normalizeVocabularyLanguage } from './vocabularyLanguages.ts';
 export interface BulkVocabularyRow { line: number; values: string[]; error?: string }
 
 export interface VocabularyDraftTranslation { id?: string; languageCode: string; value: string }
 
-export function normalizeVocabularyTranslations(translations: readonly VocabularyDraftTranslation[]): VocabularyDraftTranslation[] {
-  const clean = translations.map((item) => ({ ...(item.id ? { id: item.id } : {}), languageCode: item.languageCode.trim().normalize('NFKC').toLocaleLowerCase(), value: item.value.trim() })).filter((item) => item.value.length > 0);
-  if (clean.some((item) => !item.languageCode)) throw new Error(msg('translationCode'));
+export function normalizeVocabularyTranslations(translations: readonly VocabularyDraftTranslation[], legacyCodes: ReadonlySet<string> = new Set()): VocabularyDraftTranslation[] {
+  const clean = translations.filter((item) => item.value.trim()).map((item) => {
+    const languageCode = legacyCodes.has(item.languageCode) ? item.languageCode : normalizeVocabularyLanguage(item.languageCode);
+    if (languageCode === undefined) throw new Error(msg('languagePickerChoose'));
+    return { ...item, languageCode, value: item.value.trim() };
+  });
   if (new Set(clean.map((item) => item.languageCode)).size !== clean.length) throw new Error(msg('duplicateLanguage'));
   if (clean.length < 2) throw new Error(msg('twoWords'));
   return clean;

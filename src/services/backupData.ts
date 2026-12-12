@@ -1,3 +1,5 @@
+import { normalizeStoredVocabulary } from '../database/vocabularyLanguages.ts';
+
 export const backupTableNames = ['notebooks', 'entries', 'entry_blocks', 'media_assets', 'notebook_pages', 'notebook_page_media', 'tasks', 'vocabulary_words', 'vocabulary_entries', 'vocabulary_translations', 'vocabulary_notebook_languages', 'vocabulary_reviews', 'app_settings', 'activity_events'] as const;
 export type BackupTableName = (typeof backupTableNames)[number];
 export type BackupData = { schemaVersion: 2; tables: Record<BackupTableName, Record<string, unknown>[]> };
@@ -101,6 +103,7 @@ export async function replaceBackupTables(db: BackupDatabase, input: BackupData)
       if (!columns.length) continue;
       await db.runAsync(`INSERT INTO ${table} (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`, ...columns.map((column) => row[column] as string | number | null));
     }
+    await normalizeStoredVocabulary(db);
     await db.runAsync("INSERT OR REPLACE INTO app_settings(key,value) VALUES('defaults_seeded','true')");
     await db.runAsync("INSERT OR REPLACE INTO app_settings(key,value) VALUES('onboarding_complete','true')");
     try {

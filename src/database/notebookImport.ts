@@ -1,5 +1,6 @@
 import type { EntryBlock } from '../types/models.ts';
 import { notebookPlainText, type NotebookJson, type PortablePage } from '../services/notebookJson.ts';
+import { normalizeLegacyLanguageOrder, normalizeLegacyTranslationCodes } from '../utils/vocabularyLanguages.ts';
 
 type Value = string | number | null;
 interface ImportConnection {
@@ -65,12 +66,13 @@ export async function insertImportedNotebook(
         uuid(), notebookId, task.date, task.title, task.priority, task.dueTime, Number(task.completed), order, task.createdAt ?? now,
       );
     }
-    for (const [order, language] of book.vocabulary.languages.entries()) {
+    for (const [order, language] of normalizeLegacyLanguageOrder(book.vocabulary.languages).entries()) {
       await txn.runAsync('INSERT INTO vocabulary_notebook_languages(notebook_id,language_code,display_order) VALUES(?,?,?)', notebookId, language, order);
     }
     for (const word of book.vocabulary.words) {
       const wordId = uuid();
-      const [source, translation] = word.translations;
+      const translations = normalizeLegacyTranslationCodes(word.translations);
+      const [source, translation] = translations;
       if (!source || !translation) throw new Error('Missing vocabulary translations');
       const details = [word.example, word.exampleTranslation, word.notes];
       const learning = [Number(word.favorite), Number(word.learned), word.repetitions, word.nextReview, word.createdAt ?? now];
@@ -82,7 +84,7 @@ export async function insertImportedNotebook(
         'INSERT INTO vocabulary_words(id,source,translation,source_language,target_language,example,example_translation,notes,favorite,learned,repetitions,next_review,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
         wordId, source.value, translation.value, source.languageCode, translation.languageCode, ...details, ...learning,
       );
-      for (const [order, item] of word.translations.entries()) {
+      for (const [order, item] of translations.entries()) {
         await txn.runAsync('INSERT INTO vocabulary_translations(id,entry_id,language_code,value,display_order) VALUES(?,?,?,?,?)', uuid(), wordId, item.languageCode, item.value, order);
       }
     }

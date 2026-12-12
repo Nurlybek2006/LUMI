@@ -15,7 +15,7 @@ LUMI is an offline-first Android journal and personal library built with Expo Ro
 
 ## Local data and privacy
 
-Release and preview Android builds block `INTERNET`, `ACCESS_NETWORK_STATE`, `RECORD_AUDIO`, `CAMERA`, `SYSTEM_ALERT_WINDOW`, and Firebase Cloud Messaging receive permission. The app uses local reminders only and does not use a camera, microphone, or overlay. Android automatic app backup is disabled. The development build keeps permissions needed for Metro and development tooling.
+Release and preview Android builds block `INTERNET`, `ACCESS_NETWORK_STATE`, `CAMERA`, `SYSTEM_ALERT_WINDOW`, and Firebase Cloud Messaging receive permission. The Voice Vocabulary Challenge asks for microphone access when the player taps the microphone and uses Android’s on-device speech recognizer. Android automatic app backup is disabled. The development build keeps permissions needed for Metro and development tooling.
 
 The optional PIN is an app access gate stored through Android SecureStore. It does **not** encrypt the SQLite database or exported backup. Keep `.lumibackup` files somewhere private. Restoring one replaces the current LUMI database after confirmation.
 

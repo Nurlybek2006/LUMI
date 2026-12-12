@@ -4,7 +4,8 @@ node_modules/
 .cxx-short/
 dist/
 web-build/
-android/
+/android/
+/modules/*/android/build/
 ios/
 *.jks
 *.keystore

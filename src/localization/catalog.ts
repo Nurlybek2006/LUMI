@@ -3,10 +3,12 @@ import { interfaceLabels } from './interfaceLabels.ts';
 import { kk } from './kk.ts';
 import { ru } from './ru.ts';
 import { en } from './en.ts';
+import { gamesLabels, gamesTabLabels } from './gamesLabels.ts';
 
 export const languages = { kk:'Қазақша', ru:'Русский', en:'English', uz:'O‘zbekcha', ky:'Кыргызча', uk:'Українська', az:'Azərbaycanca', tg:'Тоҷикӣ', be:'Беларуская', hy:'Հայերեն', ka:'ქართული', tk:'Türkmençe', fr:'Français', es:'Español', pt:'Português', de:'Deutsch', tr:'Türkçe', 'zh-Hans':'简体中文' } as const;
 export type Language = keyof typeof languages;
 const labels = {
+  ...gamesLabels,
   ...serviceLabels,
   ...interfaceLabels,
   shelf: ["Сөре","Полка","Shelf"],
@@ -143,6 +145,7 @@ const navigation: Partial<Record<Language,readonly [string,string,string,string,
 };
 const base = { kk, ru, en };
 export function translate(language:Language, key:MessageKey):string {
+  if (key === 'games' && language !== 'kk' && language !== 'ru' && language !== 'en') return gamesTabLabels[language];
   const index = navigationKeys.findIndex(k => k === key);
   const localized = index < 0 ? undefined : navigation[language]?.[index];
   if (localized) return localized;

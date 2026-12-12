@@ -73,19 +73,20 @@ const withDevelopmentDeepLinks = (config) => withAndroidManifest(config, (modCon
 
   const manifest = modConfig.modResults.manifest;
   const blockedPermissions = new Set(config.android?.blockedPermissions || []);
-  const requiredDevelopmentPermissions = isDevelopment
-    ? ['android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE']
-    : [];
+  const requiredPermissions = new Set([
+    'android.permission.RECORD_AUDIO',
+    ...(isDevelopment ? ['android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE'] : []),
+  ]);
   manifest['uses-permission'] ||= [];
 
-  for (const permissionName of new Set([...blockedPermissions, ...requiredDevelopmentPermissions])) {
+  for (const permissionName of new Set([...blockedPermissions, ...requiredPermissions])) {
     let permission = manifest['uses-permission'].find((entry) => entry.$['android:name'] === permissionName);
     if (!permission) {
       permission = { $: { 'android:name': permissionName } };
       manifest['uses-permission'].push(permission);
     }
 
-    if (isDevelopment && requiredDevelopmentPermissions.includes(permissionName)) {
+    if (requiredPermissions.has(permissionName)) {
       delete permission.$['tools:node'];
     } else {
       permission.$['tools:node'] = 'remove';
